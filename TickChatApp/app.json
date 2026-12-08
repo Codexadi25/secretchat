@@ -11,18 +11,35 @@
       "package": "com.codexadi25.tickchat",
       "versionCode": 1,
       "usesCleartextTraffic": true,
-      "adaptiveIcon": { "backgroundColor": "#090B12" },
-      "permissions": ["INTERNET", "CAMERA", "RECORD_AUDIO", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"]
+      "adaptiveIcon": {
+        "backgroundColor": "#090B12"
+      },
+      "permissions": [
+        "INTERNET",
+        "CAMERA",
+        "RECORD_AUDIO",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
     },
     "plugins": [
-      ["expo-image-picker", {
-        "photosPermission": "TickChat needs photo access only when you choose an image or video to share.",
-        "cameraPermission": "TickChat needs camera access only when you choose to capture a photo or story.",
-        "microphonePermission": "TickChat needs microphone access only when you record a voice note or video story."
-      }],
-      ["expo-location", {
-        "locationWhenInUsePermission": "TickChat uses your location only when you tap Share location."
-      }]
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "TickChat needs photo access only when you choose an image or video to share.",
+          "cameraPermission": "TickChat needs camera access only when you choose to capture a photo or story.",
+          "microphonePermission": "TickChat needs microphone access only when you record a voice note or video story."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "TickChat uses your location only when you tap Share location."
+        }
+      ],
+      "expo-sharing",
+      "expo-status-bar",
+      "expo-web-browser"
     ]
   }
 }
