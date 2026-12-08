@@ -100,12 +100,12 @@ See `server/.env.example` and `client/.env.example`.
 - Add rate limiting, abuse controls, backups, monitoring, and an audited key exchange before production.
 
 
-## Building the Android APK (`TickChatApp`)
+## Building the Android APK (`SecretChatApp`)
 
-1. Place `google-services.json` inside `TickChatApp/` and ensure `TickChatApp/.env` is configured.
+1. Place `google-services.json` inside `SecretChatApp/` and ensure `SecretChatApp/.env` is configured.
 2. **Cloud APK Build (EAS)**:
    ```powershell
-   cd TickChatApp
+   cd SecretChatApp
    npm install -g eas-cli
    eas login
    npx eas build -p android --profile preview
@@ -113,6 +113,6 @@ See `server/.env.example` and `client/.env.example`.
    EAS will output a direct download link for the `.apk` file.
 3. **Local Android Build** (requires Android Studio & Android SDK):
    ```powershell
-   cd TickChatApp
+   cd SecretChatApp
    npx expo run:android
    ```
