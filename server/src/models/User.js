@@ -1,0 +1,12 @@
+import mongoose from "mongoose";
+
+const UserSchema = new mongoose.Schema({
+  uid: { type: String, required: true, unique: true, index: true },
+  username: { type: String, unique: true, sparse: true, index: true },
+  usernameChangedAt: { type: [Date], default: [] },
+  displayName: { type: String, default: "Doraemon" },
+  photoURL: { type: String, default: "" },
+  createdAt: { type: Date, default: Date.now }
+}, { timestamps: true });
+
+export default mongoose.model("User", UserSchema);

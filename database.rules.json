@@ -1,0 +1,13 @@
+{
+  "rules": {
+    "inboxes": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$messageId": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.hasChildren(['roomId','envelope','senderId','createdAt'])"
+        }
+      }
+    }
+  }
+}
