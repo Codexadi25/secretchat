@@ -120,69 +120,95 @@ export default function ProfileTab({ profile, setProfile, setNotice }) {
     profile?.photoURL || "https://api.dicebear.com/9.x/bottts/svg?seed=secret";
 
   return (
-    <div style={{ maxWidth: 780, margin: "0 auto", padding: "20px 16px" }}>
-      {/* Header */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 22 }}>
-        <h2 style={{ margin: 0, fontSize: 20 }}>@{profile?.username || "username"}</h2>
-        <div style={{ display: "flex", gap: 10 }}>
-          <button className="btn secondary" onClick={() => setPostOpen(true)}>
-            <PlusSquare size={16} /> New post
+    <div style={{ maxWidth: 680, margin: "0 auto", padding: "12px 14px 80px" }}>
+      {/* Top Bar: @username on left, + & Sign out icons on right */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 18 }}>
+        <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>@{profile?.username || "username"}</h2>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <button
+            type="button"
+            title="New post"
+            onClick={() => setPostOpen(true)}
+            style={{ background: "transparent", border: "none", color: "#F4F6FB", cursor: "pointer", padding: 6, display: "inline-flex" }}
+          >
+            <PlusSquare size={22} />
           </button>
-          <button className="btn" onClick={() => setEditOpen(true)}>
-            Edit profile
-          </button>
-          <button className="btn secondary" title="Sign out" onClick={() => signOut(auth)}>
-            <LogOut size={16} />
+          <button
+            type="button"
+            title="Sign out"
+            onClick={() => signOut(auth)}
+            style={{ background: "transparent", border: "none", color: "#99A3BA", cursor: "pointer", padding: 6, display: "inline-flex" }}
+          >
+            <LogOut size={20} />
           </button>
         </div>
       </div>
 
       {/* Avatar + Stats */}
-      <div style={{ display: "flex", alignItems: "center", gap: 32, marginBottom: 18 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 24, marginBottom: 12 }}>
         <img
           src={avatarSrc}
           alt={profile?.displayName || "Profile"}
           style={{
-            width: 96,
-            height: 96,
+            width: 82,
+            height: 82,
             borderRadius: "50%",
             objectFit: "cover",
-            border: "2px solid var(--accent, #8b7bff)",
+            border: "2px solid #8b7bff",
+            flexShrink: 0,
           }}
         />
-        <div style={{ display: "flex", gap: 36, textAlign: "center" }}>
+        <div style={{ flex: 1, display: "flex", justifyContent: "space-around", textAlign: "left" }}>
           <div>
-            <b style={{ display: "block", fontSize: 18 }}>{posts.length}</b>
-            <small style={{ opacity: 0.7 }}>Posts</small>
+            <b style={{ display: "block", fontSize: 17 }}>{posts.length}</b>
+            <small style={{ color: "#99A3BA", fontSize: 12 }}>posts</small>
           </div>
           <div>
-            <b style={{ display: "block", fontSize: 18 }}>{profile?.followers?.length || 0}</b>
-            <small style={{ opacity: 0.7 }}>Followers</small>
+            <b style={{ display: "block", fontSize: 17 }}>{profile?.followers?.length || 0}</b>
+            <small style={{ color: "#99A3BA", fontSize: 12 }}>followers</small>
           </div>
           <div>
-            <b style={{ display: "block", fontSize: 18 }}>{profile?.following?.length || 0}</b>
-            <small style={{ opacity: 0.7 }}>Following</small>
+            <b style={{ display: "block", fontSize: 17 }}>{profile?.following?.length || 0}</b>
+            <small style={{ color: "#99A3BA", fontSize: 12 }}>following</small>
           </div>
         </div>
       </div>
 
       {/* Bio */}
-      <div style={{ marginBottom: 24 }}>
-        <b style={{ display: "block", fontSize: 15 }}>{profile?.displayName || "Your nickname"}</b>
-        <p style={{ margin: "4px 0 0", opacity: 0.75, fontSize: 13 }}>
+      <div style={{ marginBottom: 14 }}>
+        <b style={{ display: "block", fontSize: 14 }}>{profile?.displayName || "Your nickname"}</b>
+        <p style={{ margin: "3px 0 0", color: "#99A3BA", fontSize: 13, lineHeight: 1.4 }}>
           {profile?.bio || "Private encrypted profile"}
         </p>
       </div>
 
-      {/* Posts Grid */}
-      <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: 14 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 14, opacity: 0.8, fontSize: 12, letterSpacing: 1 }}>
-          <Grid size={14} /> POSTS
+      {/* Side-by-side Action Buttons (Instagram style) */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 18 }}>
+        <button
+          type="button"
+          onClick={() => setEditOpen(true)}
+          style={{ background: "#1B2132", color: "#F4F6FB", border: "1px solid #273044", borderRadius: 10, padding: "9px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+        >
+          Edit profile
+        </button>
+        <button
+          type="button"
+          onClick={() => setPostOpen(true)}
+          style={{ background: "#1B2132", color: "#F4F6FB", border: "1px solid #273044", borderRadius: 10, padding: "9px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+        >
+          New post
+        </button>
+      </div>
+
+      {/* Posts Tab Bar + 3-Column Grid */}
+      <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+        <div style={{ display: "flex", justifyContent: "center", padding: "10px 0", borderBottom: "2px solid #8b7bff", width: "33.33%" }}>
+          <Grid size={18} color="#F4F6FB" />
         </div>
         {posts.length ? (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 2, marginTop: 2 }}>
             {posts.map((p) => (
-              <div key={p._id} style={{ position: "relative", background: "#05070C", borderRadius: 8, overflow: "hidden", border: "1px solid rgba(255,255,255,0.08)" }}>
+              <div key={p._id} style={{ position: "relative", background: "#05070C", overflow: "hidden" }}>
                 <img
                   src={p.imageUrl}
                   alt={p.caption || "Post"}
@@ -208,7 +234,7 @@ export default function ProfileTab({ profile, setProfile, setNotice }) {
             ))}
           </div>
         ) : (
-          <p style={{ opacity: 0.6, fontSize: 13 }}>No posts yet. Click New post to share your first photo.</p>
+          <p style={{ color: "#64708A", fontSize: 13, textAlign: "center", padding: "28px 0" }}>No posts yet. Tap New post to share your first photo.</p>
         )}
       </div>
 
