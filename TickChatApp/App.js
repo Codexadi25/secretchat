@@ -133,6 +133,9 @@ export default function App() {
   if (firebaseConfigErrors.length) return <ConfigHelp missing={firebaseConfigErrors} />;
   if (!authReady) return <Splash />;
   if (!firebaseUser) return <AuthScreen />;
+  if (profile && (!profile.username || /^user_[a-f0-9]+$/i.test(profile.username))) {
+    return <UsernameOnboarding profile={profile} onDone={setProfile} onLogout={logout}/>;
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
@@ -261,6 +264,33 @@ function AuthScreen() {
 }
 
 // UI components imported from ./src/components/UI
+
+function UsernameOnboarding({ profile, onDone, onLogout }) {
+  const [uname, setUname] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    const clean = uname.trim().toLowerCase().replace(/^@+/, '');
+    if (!/^[a-z0-9._]{3,30}$/.test(clean)) return setError('Username must be 3–30 characters (letters, numbers, . or _).');
+    setError(''); setBusy(true);
+    try {
+      const check = await api(`/profile/check-username?username=${encodeURIComponent(clean)}`);
+      if (!check.available) { setError(check.error || 'That username is already taken. Choose another.'); return; }
+      const updated = await api('/profile/me', { method: 'PUT', body: JSON.stringify({ username: clean, displayName: profile?.displayName || clean, photoURL: profile?.photoURL || '' }) });
+      onDone(updated);
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+  return <SafeAreaView style={styles.safe}><View style={styles.authWrap}><View style={styles.authCard}>
+    <Text style={styles.eyebrow}>STEP 2 OF 2</Text>
+    <Text style={styles.sectionTitle}>Choose a unique username</Text>
+    <Text style={[styles.caption, { marginBottom: 12 }]}>This is how friends will find and message you.</Text>
+    <TextInput value={uname} onChangeText={setUname} autoCapitalize="none" placeholder="e.g. alex_25" placeholderTextColor={C.dim} style={[styles.input, { width: '100%' }]}/>
+    {error ? <Text style={styles.errorText}>{error}</Text> : null}
+    <Button title={busy ? 'Checking…' : 'Continue'} disabled={busy} onPress={submit} style={{ width: '100%', marginTop: 6 }}/>
+    <Pressable onPress={onLogout} style={{ marginTop: 14, alignSelf: 'center' }}><Text style={styles.caption}>Sign out</Text></Pressable>
+  </View></View></SafeAreaView>;
+}
 
 function HomeScreen({ profile, rooms, onCreate, onJoin, onOpen, onGame, setNotice }) {
   const [stories, setStories] = useState([]);
@@ -610,7 +640,7 @@ function ChatRoomScreen({ room, user, profile, onBack, onOpenProfile, setNotice,
       </View></View>
     </Modal>
     <Modal visible={settings} transparent animationType="slide" onRequestClose={() => setSettings(false)}>
-      <View style={styles.modalShade}><ScrollView style={{ width: '100%', maxHeight: '92%' }} contentContainerStyle={styles.settingsSheet}><View style={styles.rowBetween}><Text style={styles.sectionTitle}>Chat security</Text><IconButton name="close" onPress={() => setSettings(false)}/></View><Text style={styles.eyebrow}>YOUR 36-CHARACTER CHAT CODE (6×6 MATRIX)</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', width: 246, gap: 5, marginVertical: 10, alignSelf: 'center' }}>{(room.code || '').slice(0, 36).split('').map((ch, idx) => <View key={idx} style={{ width: 36, height: 36, borderRadius: 8, backgroundColor: C.input, borderWidth: 1, borderColor: C.border, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: C.purple, fontSize: 15, fontWeight: '800' }}>{ch}</Text></View>)}</View><Button title="Copy encryption code" icon="copy-outline" variant="secondary" onPress={() => Clipboard.setStringAsync(room.code || '')}/><Text style={[styles.caption, { marginTop: 12 }]}>Chatroom ID</Text><Text style={styles.roomName}>@{room.handle || room.roomId}</Text><Button title="Copy Chatroom ID" icon="copy-outline" variant="secondary" onPress={() => Clipboard.setStringAsync(`@${room.handle || room.roomId}`)}/><TextInput value={newHandle} onChangeText={setNewHandle} placeholder="Change Chatroom ID" placeholderTextColor={C.dim} style={styles.input}/><Button title="Save Chatroom ID" onPress={changeHandle}/><View style={styles.divider}/><View style={styles.rowBetween}><Text style={styles.body}>Encrypted archive</Text><Text style={{ color: C.green }}>On</Text></View><Text style={styles.caption}>Messages are encrypted before delivery and archive. Important: this backend currently stores the room code in MongoDB, so it is not zero-knowledge against the server/database administrator.</Text><View style={styles.row}><Button title="Export archive" icon="download-outline" variant="secondary" onPress={exportArchive}/><Button title="Import archive" icon="cloud-upload-outline" variant="secondary" onPress={importArchive}/></View><Text style={styles.caption}>One-time view is not implemented in the current web client; archive messages remain stored as encrypted records.</Text></ScrollView></View>
+      <View style={styles.modalShade}><ScrollView style={{ width: '100%', maxHeight: '92%' }} contentContainerStyle={styles.settingsSheet}><View style={styles.rowBetween}><Text style={styles.sectionTitle}>Chat security</Text><IconButton name="close" onPress={() => setSettings(false)}/></View><Text style={styles.eyebrow}>YOUR 36-CHARACTER CHAT CODE (6×6 MATRIX)</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', width: 246, gap: 5, marginVertical: 10, alignSelf: 'center' }}>{(room.code || '').slice(0, 36).split('').map((ch, idx) => <View key={idx} style={{ width: 36, height: 36, borderRadius: 8, backgroundColor: C.input, borderWidth: 1, borderColor: C.border, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: C.purple, fontSize: 15, fontWeight: '800' }}>{ch}</Text></View>)}</View><Button title="Copy encryption code" icon="copy-outline" variant="secondary" onPress={() => Clipboard.setStringAsync(room.code || '')}/><Text style={[styles.caption, { marginTop: 12 }]}>Chatroom ID</Text><Text style={styles.roomName}>@{room.handle || room.roomId}</Text><Button title="Copy Chatroom ID" icon="copy-outline" variant="secondary" onPress={() => Clipboard.setStringAsync(`@${room.handle || room.roomId}`)}/><TextInput value={newHandle} onChangeText={setNewHandle} placeholder="Change Chatroom ID" placeholderTextColor={C.dim} style={styles.input}/><Button title="Save Chatroom ID" onPress={changeHandle}/><View style={styles.divider}/><View style={styles.rowBetween}><Text style={styles.body}>Encrypted archive</Text><Text style={{ color: C.green }}>On</Text></View><Text style={styles.caption}>Messages are encrypted before delivery and archive. Important: this backend currently stores the room code in MongoDB, so it is not zero-knowledge against the server/database administrator.</Text><View style={styles.row}><Button title="Export archive" icon="download-outline" variant="secondary" onPress={exportArchive}/><Button title="Import archive" icon="cloud-upload-outline" variant="secondary" onPress={importArchive}/></View><Button title="Delete chatroom" icon="trash-outline" variant="secondary" onPress={() => Alert.alert('Delete chatroom', 'Remove this chatroom from your list? Encrypted records remain preserved on the server.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { try { await api(`/rooms/${room.roomId}`, { method: 'DELETE' }); setSettings(false); onBack(); } catch (e) { setNotice(e.message); } } }])}/><Text style={styles.caption}>One-time view is not implemented in the current web client; archive messages remain stored as encrypted records.</Text></ScrollView></View>
     </Modal>
   </KeyboardAvoidingView>;
 }

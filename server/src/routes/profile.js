@@ -64,6 +64,17 @@ router.put("/me", async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+router.get("/check-username", async (req, res, next) => {
+  try {
+    const raw = String(req.query.username || "").trim().toLowerCase().replace(/^@+/, "");
+    if (!/^[a-z0-9._]{3,30}$/.test(raw)) {
+      return res.json({ available: false, error: "Username must be 3-30 characters (letters, numbers, . or _)." });
+    }
+    const taken = await User.exists({ username: raw, uid: { $ne: req.user.uid } });
+    res.json({ available: !taken, username: raw });
+  } catch (e) { next(e); }
+});
+
 router.get("/search", async (req, res, next) => {
   try {
     const users = await searchUsers(User, req.query.q, req.user.uid, 10);

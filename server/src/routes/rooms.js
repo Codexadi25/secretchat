@@ -33,7 +33,7 @@ function isValidHandle(handle) {
 
 router.get("/", async (req, res, next) => {
   try {
-    const rooms = await Room.find({ members: req.user.uid }).sort({ createdAt: -1 });
+    const rooms = await Room.find({ members: req.user.uid, hiddenBy: { $ne: req.user.uid } }).sort({ createdAt: -1 });
     const otherUids = [...new Set(
       rooms.flatMap(r => (r.members || []).filter(m => m !== req.user.uid))
     )];
@@ -147,6 +147,18 @@ router.patch("/:roomId/handle", async (req, res, next) => {
     room.handle = handle;
     await room.save();
     res.json({ roomId: room.roomId, handle: room.handle });
+  } catch (e) { next(e); }
+});
+
+router.delete("/:roomId", async (req, res, next) => {
+  try {
+    const room = await Room.findOneAndUpdate(
+      { roomId: req.params.roomId, members: req.user.uid },
+      { $addToSet: { hiddenBy: req.user.uid } },
+      { new: true }
+    );
+    if (!room) return res.status(404).json({ error: "Room not found" });
+    res.json({ ok: true });
   } catch (e) { next(e); }
 });
 
