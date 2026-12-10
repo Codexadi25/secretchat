@@ -74,6 +74,19 @@ export default function App() {
       try {
         const p = await api("/profile/me");
         setProfile(p);
+        const pathUser = window.location.pathname.replace(/^\/+|\/+$/g, "");
+        if (pathUser && !["home", "chat", "explore", "game", "profile"].includes(pathUser.toLowerCase())) {
+          if (p?.username && pathUser.toLowerCase() === p.username.toLowerCase()) {
+            setTab("profile");
+          } else {
+            api(`/profile/search?q=${encodeURIComponent(pathUser)}`)
+              .then(list => {
+                const match = Array.isArray(list) && list.find(u => u.username?.toLowerCase() === pathUser.toLowerCase());
+                if (match) setViewingUid(match.uid);
+              })
+              .catch(() => {});
+          }
+        }
         const fetchedRooms = await api("/rooms");
         setRooms(fetchedRooms);
         const savedRoomId = localStorage.getItem("secretchat-active-room");

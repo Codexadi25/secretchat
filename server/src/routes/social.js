@@ -47,6 +47,23 @@ router.post("/posts", async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+router.patch("/posts/:id", async (req, res, next) => {
+  try {
+    const caption = String(req.body.caption || "").trim().slice(0, 300);
+    const update = { caption };
+    if (req.body.musicTitle !== undefined) update.musicTitle = String(req.body.musicTitle || "").trim().slice(0, 120);
+    if (req.body.musicArtist !== undefined) update.musicArtist = String(req.body.musicArtist || "").trim().slice(0, 120);
+    if (req.body.musicPreviewUrl !== undefined) update.musicPreviewUrl = String(req.body.musicPreviewUrl || "").trim().slice(0, 500);
+    const updated = await Post.findOneAndUpdate(
+      { _id: req.params.id, uid: req.user.uid },
+      { $set: update },
+      { new: true }
+    );
+    if (!updated) return res.status(404).json({ error: "Post not found or not owned by you." });
+    res.json(updated);
+  } catch (e) { next(e); }
+});
+
 router.delete("/posts/:id", async (req, res, next) => {
   try {
     const deleted = await Post.findOneAndDelete({ _id: req.params.id, uid: req.user.uid });

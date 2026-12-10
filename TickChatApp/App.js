@@ -726,8 +726,25 @@ function StoryCreatorModal({ visible, onClose, onPublished, setNotice }) {
     <TextInput value={caption} onChangeText={setCaption} placeholder="Add a caption…" placeholderTextColor={C.dim} style={styles.input}/>
     <Text style={styles.eyebrow}>ADD MUSIC (OPTIONAL)</Text><View style={styles.searchRow}><TextInput value={musicQuery} onChangeText={setMusicQuery} placeholder="Search songs" placeholderTextColor={C.dim} style={styles.searchInput}/><Pressable onPress={searchMusic}><Text style={styles.link}>Search</Text></Pressable></View>
     {tracks.slice(0, 5).map(track => <Pressable key={track.id} onPress={() => togglePreview(track)} style={styles.roomRow}><View style={{ flex: 1 }}><Text style={styles.roomName}>{track.title}</Text><Text style={styles.caption}>{track.artist}</Text></View><Ionicons name={selectedTrack?.id === track.id ? 'pause-circle' : 'play-circle'} color={C.purple} size={26}/></Pressable>)}
-    {selectedTrack ? <><Text style={styles.caption}>Selected: {selectedTrack.title} · clip {durationSec}s</Text><TextInput value={String(startSec)} onChangeText={v => setStartSec(Math.max(0, Number(v) || 0))} keyboardType="numeric" placeholder="Start at (seconds)" placeholderTextColor={C.dim} style={styles.input}/></> : null}
-    <View style={styles.row}><Button title="15 sec" small variant={durationSec === 15 ? 'primary' : 'secondary'} onPress={() => setDurationSec(15)}/><Button title="30 sec" small variant={durationSec === 30 ? 'primary' : 'secondary'} onPress={() => setDurationSec(30)}/><Button title="60 sec" small variant={durationSec === 60 ? 'primary' : 'secondary'} onPress={() => setDurationSec(60)}/></View>
+    {selectedTrack ? <View style={{ marginVertical: 10, padding: 12, borderRadius: 14, backgroundColor: '#05070C', borderWidth: 1, borderColor: C.border }}>
+      <View style={[styles.rowBetween, { marginBottom: 10 }]}>
+        <Pressable onPress={() => setDurationSec(d => (d === 15 ? 30 : d === 30 ? 60 : 15))} style={{ width: 32, height: 32, borderRadius: 16, borderWidth: 1.5, borderColor: C.white, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ color: C.white, fontSize: 11, fontWeight: '800' }}>{durationSec}</Text>
+        </Pressable>
+        <View style={{ flex: 1, marginHorizontal: 10 }}>
+          <Text numberOfLines={1} style={styles.roomName}>{selectedTrack.title}</Text>
+          <Text numberOfLines={1} style={styles.caption}>{selectedTrack.artist} · Start {startSec}s</Text>
+        </View>
+        <Pressable onPress={() => togglePreview(selectedTrack)} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name="play" size={14} color="#090B12"/>
+        </Pressable>
+      </View>
+      <View style={{ height: 44, borderRadius: 10, backgroundColor: '#0E1320', overflow: 'hidden', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8 }}>
+        <LinearGradient colors={['#F58529', '#DD2A7B', '#8134AF']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ position: 'absolute', top: 4, bottom: 4, left: `${(startSec / 25) * 60}%`, width: '38%', borderRadius: 8, opacity: 0.9 }}/>
+        {Array.from({ length: 24 }).map((_, idx) => <View key={idx} style={{ width: 3, height: 10 + ((idx * 17) % 22), borderRadius: 2, backgroundColor: C.white, opacity: 0.85 }}/>)}
+      </View>
+      <TextInput value={String(startSec)} onChangeText={v => setStartSec(Math.min(25, Math.max(0, Number(v) || 0)))} keyboardType="numeric" placeholder="Start at (0–25s)" placeholderTextColor={C.dim} style={[styles.input, { marginTop: 8 }]}/>
+    </View> : null}
     <Button title={publishing ? 'Publishing…' : 'Publish story'} icon="send" disabled={!mediaData || publishing} onPress={publish}/>
   </ScrollView></View></Modal>;
 }

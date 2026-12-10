@@ -21,7 +21,21 @@ export default function ProfileTab({ profile, setProfile, setNotice }) {
   const [zoom, setZoom] = useState(1);
   const imgRef = useRef(null);
 
-  // New post state
+  // Post detail / edit modal state
+  const [selectedPost, setSelectedPost] = useState(null);
+  const [editCaption, setEditCaption] = useState("");
+  const [musicQuery, setMusicQuery] = useState("");
+  const [tracks, setTracks] = useState([]);
+  const [selectedTrack, setSelectedTrack] = useState(null);
+  const [savingPost, setSavingPost] = useState(false);
+
+  const openPostModal = (p) => {
+    setSelectedPost(p);
+    setEditCaption(p.caption || "");
+    setSelectedTrack(p.musicTitle ? { title: p.musicTitle, artist: p.musicArtist, previewUrl: p.musicPreviewUrl } : null);
+    setTracks([]);
+    setMusicQuery("");
+  };
   const [postImage, setPostImage] = useState("");
   const [postCaption, setPostCaption] = useState("");
   const [publishing, setPublishing] = useState(false);
@@ -212,7 +226,8 @@ export default function ProfileTab({ profile, setProfile, setNotice }) {
                 <img
                   src={p.imageUrl}
                   alt={p.caption || "Post"}
-                  style={{ width: "100%", aspectRatio: "1 / 1", objectFit: "contain", display: "block" }}
+                  onClick={() => openPostModal(p)}
+                  style={{ width: "100%", aspectRatio: "1 / 1", objectFit: "contain", display: "block", cursor: "pointer" }}
                 />
                 <button
                   type="button"
@@ -240,7 +255,10 @@ export default function ProfileTab({ profile, setProfile, setNotice }) {
 
       {/* Edit Profile Modal */}
       {editOpen && (
-        <div className="modal-backdrop" onClick={() => setEditOpen(false)}>
+        <div
+          onClick={() => setEditOpen(false)}
+          style={{ position: "fixed", inset: 0, zIndex: 90, background: "rgba(0,0,0,0.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, overflowY: "auto" }}
+        >
           <form
             className="modal-card"
             onClick={(e) => e.stopPropagation()}
@@ -302,7 +320,10 @@ export default function ProfileTab({ profile, setProfile, setNotice }) {
 
       {/* New Post Modal */}
       {postOpen && (
-        <div className="modal-backdrop" onClick={() => setPostOpen(false)}>
+        <div
+          onClick={() => setPostOpen(false)}
+          style={{ position: "fixed", inset: 0, zIndex: 90, background: "rgba(0,0,0,0.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, overflowY: "auto" }}
+        >
           <form
             className="modal-card"
             onClick={(e) => e.stopPropagation()}
@@ -342,6 +363,53 @@ export default function ProfileTab({ profile, setProfile, setNotice }) {
               {publishing ? "Publishing..." : "Publish post"}
             </button>
           </form>
+        </div>
+      )}
+      {/* Post Detail & Edit Popup */}
+      {selectedPost && (
+        <div
+          onClick={() => setSelectedPost(null)}
+          style={{ position: "fixed", inset: 0, zIndex: 90, background: "rgba(0,0,0,0.78)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, overflowY: "auto" }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 480, width: "100%", background: "#121622", border: "1px solid #273044", borderRadius: 20, padding: 20, maxHeight: "90vh", overflowY: "auto" }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+              <h3 style={{ margin: 0 }}>Post details</h3>
+              <button type="button" className="icon-btn" onClick={() => setSelectedPost(null)}><X size={18} /></button>
+            </div>
+            <img src={selectedPost.imageUrl} alt={selectedPost.caption || "Post"} style={{ width: "100%", maxHeight: 280, objectFit: "contain", background: "#05070C", borderRadius: 12, marginBottom: 12 }} />
+            <div style={{ display: "flex", gap: 18, fontSize: 13, color: "#99A3BA", marginBottom: 14 }}>
+              <span><b style={{ color: "#F4F6FB" }}>{selectedPost.likes?.length || 0}</b> likes</span>
+              <span><b style={{ color: "#F4F6FB" }}>{selectedPost.views || 0}</b> views</span>
+              <span><b style={{ color: "#F4F6FB" }}>{selectedPost.comments?.length || 0}</b> comments</span>
+            </div>
+            <label style={{ display: "block", fontSize: 12, color: "#99A3BA", marginBottom: 4 }}>Caption</label>
+            <textarea value={editCaption} onChange={(e) => setEditCaption(e.target.value)} rows={2} maxLength={300} style={{ width: "100%", boxSizing: "border-box", background: "#1B2132", color: "#F4F6FB", border: "1px solid #273044", borderRadius: 10, padding: "10px 12px", fontSize: 13, marginBottom: 12 }} />
+            <label style={{ display: "block", fontSize: 12, color: "#99A3BA", marginBottom: 4 }}>Background song</label>
+            <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+              <input value={musicQuery} onChange={(e) => setMusicQuery(e.target.value)} placeholder="Search song..." style={{ flex: 1, background: "#1B2132", color: "#F4F6FB", border: "1px solid #273044", borderRadius: 10, padding: "8px 12px", fontSize: 13 }} />
+              <button type="button" onClick={() => api(`/social/music?q=${encodeURIComponent(musicQuery.trim() || "top hits")}`).then(setTracks).catch(() => {})} style={{ background: "#1B2132", color: "#F4F6FB", border: "1px solid #273044", borderRadius: 10, padding: "8px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>Search</button>
+            </div>
+            {selectedTrack && <p style={{ fontSize: 12, color: "#a294ff", margin: "0 0 8px" }}>Selected: {selectedTrack.title} · {selectedTrack.artist}</p>}
+            {tracks.slice(0, 4).map((t) => (
+              <button key={t.id} type="button" onClick={() => setSelectedTrack(t)} style={{ display: "block", width: "100%", textAlign: "left", background: "#171C2B", color: "#F4F6FB", border: "1px solid #273044", borderRadius: 8, padding: "7px 10px", marginBottom: 5, fontSize: 12, cursor: "pointer" }}>
+                {t.title} — <span style={{ color: "#99A3BA" }}>{t.artist}</span>
+              </button>
+            ))}
+            <button type="button" disabled={savingPost} onClick={async () => {
+              setSavingPost(true);
+              try {
+                await api(`/social/posts/${selectedPost._id}`, { method: "PATCH", body: JSON.stringify({ caption: editCaption, musicTitle: selectedTrack?.title || "", musicArtist: selectedTrack?.artist || "", musicPreviewUrl: selectedTrack?.previewUrl || "" }) });
+                setSelectedPost(null);
+                loadPosts();
+              } catch (err) { setNotice?.(err.message); }
+              finally { setSavingPost(false); }
+            }} style={{ width: "100%", marginTop: 10, background: "linear-gradient(135deg, #a294ff, #7663e9)", color: "#fff", border: "none", borderRadius: 10, padding: "11px 16px", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+              {savingPost ? "Saving..." : "Save changes"}
+            </button>
+          </div>
         </div>
       )}
     </div>

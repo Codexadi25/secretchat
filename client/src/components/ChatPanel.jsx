@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { ref, onValue, set, update, remove } from 'firebase/database';
-import { MessageCircle, Plus, Send, LockKeyhole, Camera, MapPin, Mic, Download, Upload, X, ShieldCheck, ArrowLeft, Check, CheckCheck, Smile, Search } from 'lucide-react';
+import { MessageCircle, Plus, Send, LockKeyhole, Camera, MapPin, Mic, Download, Upload, X, ShieldCheck, ArrowLeft, Check, CheckCheck, Smile, Search, Settings } from 'lucide-react';
 import { rtdb } from '../firebase';
 import { api } from '../api';
 import { encryptMessage, decryptMessage } from '../crypto';

@@ -350,24 +350,56 @@ export default function StoryCreatorModal({ onClose, onPublished, setNotice }) {
               <span style={{ color: "#8790a5" }}>{startSec}s · {durationSec}s</span>
               <audio ref={previewAudioRef} src={selectedTrack.previewUrl} onEnded={() => setPreviewPlaying(false)} />
             </div>
-            <label style={{ fontSize: "11px", color: "#8790a5" }}>Start at: {startSec}s</label>
-            <input
-              type="range"
-              min={0}
-              max={25}
-              value={startSec}
-              onChange={(e) => setStartSec(Number(e.target.value))}
-              style={{ width: "100%", accentColor: "#7663e9" }}
-            />
-            <label style={{ fontSize: "11px", color: "#8790a5" }}>Clip length: {durationSec}s</label>
-            <input
-              type="range"
-              min={5}
-              max={60}
-              value={durationSec}
-              onChange={(e) => setDurationSec(Number(e.target.value))}
-              style={{ width: "100%", accentColor: "#7663e9" }}
-            />
+            {/* Instagram-style Waveform Scrubber */}
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
+              <button
+                type="button"
+                onClick={() => setDurationSec(d => (d === 15 ? 30 : d === 30 ? 60 : 15))}
+                title="Tap to cycle clip duration (15s / 30s / 60s)"
+                style={{ width: 32, height: 32, borderRadius: "50%", border: "1.5px solid #fff", background: "transparent", color: "#fff", fontSize: 11, fontWeight: 700, cursor: "pointer", flexShrink: 0 }}
+              >
+                {durationSec}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={25}
+                value={startSec}
+                onChange={(e) => setStartSec(Number(e.target.value))}
+                style={{ flex: 1, accentColor: "#dd2a7b", cursor: "pointer" }}
+              />
+              <button
+                type="button"
+                onClick={togglePreview}
+                style={{ width: 32, height: 32, borderRadius: "50%", border: "none", background: "#fff", color: "#090B12", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 }}
+              >
+                {previewPlaying ? <Pause size={13} /> : <Play size={13} />}
+              </button>
+            </div>
+            <div style={{ position: "relative", height: 48, marginTop: 10, borderRadius: 10, background: "#090B12", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 8px", gap: 3 }}>
+              <div
+                style={{
+                  position: "absolute",
+                  top: 4,
+                  bottom: 4,
+                  left: `${(startSec / 25) * 62}%`,
+                  width: "36%",
+                  borderRadius: 8,
+                  background: "linear-gradient(90deg, #F58529, #DD2A7B, #8134AF)",
+                  opacity: 0.9,
+                  pointerEvents: "none",
+                }}
+              />
+              {Array.from({ length: 32 }).map((_, idx) => {
+                const h = 10 + ((idx * 17) % 24);
+                return (
+                  <span
+                    key={idx}
+                    style={{ position: "relative", zIndex: 1, width: 3, height: h, borderRadius: 2, background: "#fff", opacity: 0.85 }}
+                  />
+                );
+              })}
+            </div>
           </div>
         )}
 

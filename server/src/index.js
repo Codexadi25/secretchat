@@ -8,6 +8,7 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import mongoose from "mongoose";
 import { requireAuth } from "./middleware/auth.js";
+import { notFoundHandler, errorHandler } from "./middleware/errorHandler.js";
 import profileRoutes from "./routes/profile.js";
 import roomRoutes from "./routes/rooms.js";
 import messageRoutes from "./routes/messages.js";
@@ -23,11 +24,6 @@ const corsOptions = {
   allowedHeaders: ["Content-Type", "Authorization"]
 };
 app.use(cors(corsOptions));
-app.options("*", cors(corsOptions));
-app.use((req, res, next) => {
-  if (req.method === "OPTIONS") return res.sendStatus(204);
-  next();
-});
 app.use(express.json({ limit: "5mb" }));
 app.use(rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false }));
 app.get("/api/health", (_req, res) => res.json({ ok: true, service: "secretchat-api" }));
@@ -64,6 +60,9 @@ app.use((err, _req, res, _next) => {
 
 const port = process.env.PORT || 4000;
 await mongoose.connect(process.env.MONGODB_URI);
+app.use(notFoundHandler);
+app.use(errorHandler);
+
 if (!process.env.VERCEL) {
   app.listen(port, () => console.log(`SecretChat API listening on http://localhost:${port}`));
 }
