@@ -50,12 +50,8 @@ export default function UserProfileModal({ uid, currentUsername, onClose, onStar
     user?.photoURL || "https://api.dicebear.com/9.x/bottts/svg?seed=secret";
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="modal-card"
-        onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: 480, width: "100%", maxHeight: "90vh", overflowY: "auto", background: "#090B12", border: "1px solid #273044", borderRadius: 20, padding: 16 }}
-      >
+    <div style={{ position: "fixed", inset: 0, zIndex: 80, background: "#090B12", overflowY: "auto" }}>
+      <div style={{ maxWidth: 680, margin: "0 auto", padding: "14px 16px 80px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 18 }}>
           <button type="button" onClick={onClose} style={{ background: "transparent", border: "none", color: "#F4F6FB", cursor: "pointer", padding: 4, display: "inline-flex" }}>
             <ArrowLeft size={20} />

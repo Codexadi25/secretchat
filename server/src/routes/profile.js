@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import User from "../models/User.js";
 import { rtdbAdmin } from "../config/firebaseAdmin.js";
 import { searchUsers } from "../algorithms/vectorSearch.js";
+import { buildConnectionGraph, suggestConnections } from "../algorithms/connectionGraph.js";
 
 const router = Router();
 
@@ -73,6 +74,15 @@ router.get("/check-username", async (req, res, next) => {
     }
     const taken = await User.exists({ username: raw, uid: { $ne: req.user.uid } });
     res.json({ available: !taken, username: raw });
+  } catch (e) { next(e); }
+});
+
+router.get("/suggestions", async (req, res, next) => {
+  try {
+    const users = await User.find({}).select("uid username displayName photoURL following").lean();
+    const graph = buildConnectionGraph(users);
+    const suggestions = suggestConnections(graph, users, req.user.uid, 6);
+    res.json(suggestions);
   } catch (e) { next(e); }
 });
 
