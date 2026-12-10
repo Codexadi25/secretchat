@@ -4,6 +4,35 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#090b12" />
+    <link rel="icon" type="image/png" sizes="16x16" href="./favicon.ico">
+    <link rel="manifest" href="./manifest.json">
+    
+    <meta name="google-signin-client_id" content="165305135339-5mlt9v7f15899c3f5h87k247549d501k.apps.googleusercontent.com">
+    <meta name="google-signin-scope" content="profile email">
+
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+
+    <script>
+        function onLoadCallback() {
+        google.accounts.id.initialize({
+            client_id: '165305135339-5mlt9v7f15899c3f5h87k247549d501k.apps.googleusercontent.com',
+            callback: handleCredentialResponse
+        });
+        }
+    </script>
+
+    <script>
+        function handleCredentialResponse(response) {
+            console.log("Encoded JWT ID token: " + response.credential);
+            // Send this token to your backend
+        }
+    </script>
+
+    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3321649708447697"
+     crossorigin="https://tickchats.web.app"></script>
+    
+    <meta name="google-adsense-account" content="ca-pub-3321649708447697" crossorigin="https://tickchats.web.app"/>
+    
     <title>SecretChat</title>
   </head>
   <body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body>
