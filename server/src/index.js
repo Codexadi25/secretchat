@@ -1,5 +1,6 @@
 import "dotenv/config";
 import express from "express";
+import { Readable } from "node:stream";
 import dns from "node:dns";
 dns.setServers(["8.8.8.8", "1.1.1.1"]);
 import cors from "cors";
@@ -18,6 +19,26 @@ app.use(cors({ origin: process.env.CLIENT_ORIGIN?.split(",") || "http://localhos
 app.use(express.json({ limit: "5mb" }));
 app.use(rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false }));
 app.get("/api/health", (_req, res) => res.json({ ok: true, service: "secretchat-api" }));
+app.get("/api/download/apk", async (_req, res, next) => {
+  try {
+    let apkUrl = process.env.APK_DOWNLOAD_URL || "";
+    if (!apkUrl) {
+      const relRes = await fetch("https://api.github.com/repos/Codexadi25/secretchat/releases/latest");
+      if (relRes.ok) {
+        const rel = await relRes.json();
+        apkUrl = rel?.assets?.find(a => /\.apk$/i.test(a.name || ""))?.browser_download_url || "";
+      }
+    }
+    if (!apkUrl) return res.status(404).json({ error: "APK release not found" });
+    const upstream = await fetch(apkUrl);
+    if (!upstream.ok || !upstream.body) return res.status(502).json({ error: "Failed to fetch APK" });
+    res.setHeader("Content-Disposition", 'attachment; filename="TickChat.apk"');
+    res.setHeader("Content-Type", "application/vnd.android.package-archive");
+    const len = upstream.headers.get("content-length");
+    if (len) res.setHeader("Content-Length", len);
+    Readable.fromWeb(upstream.body).pipe(res);
+  } catch (e) { next(e); }
+});
 app.use("/api", requireAuth);
 app.use("/api/profile", profileRoutes);
 app.use("/api/rooms", roomRoutes);

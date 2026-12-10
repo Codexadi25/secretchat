@@ -120,6 +120,14 @@ npx eas-cli login
 npx eas-cli build:configure
 npx eas-cli build --platform android --profile preview
 ```
+OR
+```
+npm install -g eas-cli
+eas login
+eas build:configure
+npm run build:apk   
+
+```
 
 The `preview` profile in `eas.json` produces an installable APK. EAS may ask you to create/link an Expo project and configure signing credentials.
 

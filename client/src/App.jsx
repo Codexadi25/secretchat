@@ -261,6 +261,9 @@ export default function App() {
       {tab === "game" && <TicTacToe/>}
       {tab === "profile" && <ProfileTab profile={profile} setProfile={setProfile} setNotice={setNotice}/>}
       <UserProfileModal uid={viewingUid} onClose={() => setViewingUid(null)} setNotice={setNotice}/>
+      <a href={`${(import.meta.env.VITE_API_URL || "http://localhost:4000/api").replace(/\/$/, "")}/download/apk`} download="TickChat.apk" className="mobile-apk-fab">
+        <Download size={15} /> Get App
+      </a>
     </main>
   </div>;
 }

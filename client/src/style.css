@@ -938,3 +938,26 @@ button {
 }
 
 .chat-fullscreen .chat-messages{min-height:0}
+
+.mobile-apk-fab {
+  display: none;
+}
+@media (max-width: 768px) {
+  .mobile-apk-fab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    position: fixed;
+    left: 12px;
+    bottom: 76px;
+    z-index: 60;
+    padding: 10px 14px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #a294ff, #7663e9);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+}
