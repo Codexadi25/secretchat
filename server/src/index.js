@@ -24,6 +24,10 @@ const corsOptions = {
 };
 app.use(cors(corsOptions));
 app.options("*", cors(corsOptions));
+app.use((req, res, next) => {
+  if (req.method === "OPTIONS") return res.sendStatus(204);
+  next();
+});
 app.use(express.json({ limit: "5mb" }));
 app.use(rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false }));
 app.get("/api/health", (_req, res) => res.json({ ok: true, service: "secretchat-api" }));
@@ -60,4 +64,7 @@ app.use((err, _req, res, _next) => {
 
 const port = process.env.PORT || 4000;
 await mongoose.connect(process.env.MONGODB_URI);
-app.listen(port, () => console.log(`SecretChat API listening on http://localhost:${port}`));
+if (!process.env.VERCEL) {
+  app.listen(port, () => console.log(`SecretChat API listening on http://localhost:${port}`));
+}
+export default app;
