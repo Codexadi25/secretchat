@@ -7,7 +7,7 @@
     "start": "expo start",
     "android": "expo run:android",
     "prebuild": "expo prebuild",
-    "build:apk": "eas build --platform android --profile preview",
+    "build:apk": "cmd /c \"set EAS_NO_VCS=1 && eas build --platform android --profile preview\"",
     "build:local": "cd android && gradlew.bat assembleDebug"
   },
   "dependencies": {
