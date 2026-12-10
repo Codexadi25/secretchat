@@ -258,16 +258,16 @@ export default function ProfileTab({ profile, setProfile, setNotice }) {
               </div>
             )}
 
-            <label style={{ display: "block", fontSize: 12, marginBottom: 4 }}>Username</label>
-            <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="your_username" style={{ width: "100%", marginBottom: 10 }} />
+            <label style={{ display: "block", fontSize: 12, color: "#99A3BA", marginBottom: 4 }}>Username</label>
+            <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="your_username" style={{ width: "100%", boxSizing: "border-box", background: "#1B2132", color: "#F4F6FB", border: "1px solid #273044", borderRadius: 10, padding: "10px 12px", fontSize: 13, marginBottom: 12 }} />
 
-            <label style={{ display: "block", fontSize: 12, marginBottom: 4 }}>Display name</label>
-            <input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={32} style={{ width: "100%", marginBottom: 10 }} />
+            <label style={{ display: "block", fontSize: 12, color: "#99A3BA", marginBottom: 4 }}>Display name</label>
+            <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={32} style={{ width: "100%", boxSizing: "border-box", background: "#1B2132", color: "#F4F6FB", border: "1px solid #273044", borderRadius: 10, padding: "10px 12px", fontSize: 13, marginBottom: 12 }} />
 
-            <label style={{ display: "block", fontSize: 12, marginBottom: 4 }}>Bio</label>
-            <textarea className="input" value={bio} onChange={(e) => setBio(e.target.value)} rows={2} maxLength={160} style={{ width: "100%", marginBottom: 14 }} />
+            <label style={{ display: "block", fontSize: 12, color: "#99A3BA", marginBottom: 4 }}>Bio</label>
+            <textarea value={bio} onChange={(e) => setBio(e.target.value)} rows={2} maxLength={160} style={{ width: "100%", boxSizing: "border-box", background: "#1B2132", color: "#F4F6FB", border: "1px solid #273044", borderRadius: 10, padding: "10px 12px", fontSize: 13, marginBottom: 16, resize: "vertical" }} />
 
-            <button type="submit" className="btn" disabled={saving} style={{ width: "100%" }}>
+            <button type="submit" disabled={saving} style={{ width: "100%", background: "linear-gradient(135deg, #a294ff, #7663e9)", color: "#fff", border: "none", borderRadius: 10, padding: "11px 16px", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
               {saving ? "Saving..." : "Save profile"}
             </button>
           </form>
@@ -311,8 +311,8 @@ export default function ProfileTab({ profile, setProfile, setNotice }) {
             {postImage && (
               <img src={postImage} alt="Preview" style={{ width: "100%", maxHeight: 260, objectFit: "contain", background: "#05070C", borderRadius: 12, marginBottom: 12 }} />
             )}
-            <input className="input" value={postCaption} onChange={(e) => setPostCaption(e.target.value)} placeholder="Write a caption..." style={{ width: "100%", marginBottom: 12 }} />
-            <button type="submit" className="btn" disabled={!postImage || publishing} style={{ width: "100%" }}>
+            <input value={postCaption} onChange={(e) => setPostCaption(e.target.value)} placeholder="Write a caption..." style={{ width: "100%", boxSizing: "border-box", background: "#1B2132", color: "#F4F6FB", border: "1px solid #273044", borderRadius: 10, padding: "10px 12px", fontSize: 13, marginBottom: 14 }} />
+            <button type="submit" disabled={!postImage || publishing} style={{ width: "100%", background: "linear-gradient(135deg, #a294ff, #7663e9)", color: "#fff", border: "none", borderRadius: 10, padding: "11px 16px", fontSize: 13, fontWeight: 700, cursor: "pointer", opacity: !postImage || publishing ? 0.5 : 1 }}>
               {publishing ? "Publishing..." : "Publish post"}
             </button>
           </form>
