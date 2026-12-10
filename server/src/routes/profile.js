@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { randomBytes } from "node:crypto";
 import User from "../models/User.js";
+import { rtdbAdmin } from "../config/firebaseAdmin.js";
 import { searchUsers } from "../algorithms/vectorSearch.js";
 
 const router = Router();
@@ -130,6 +131,30 @@ router.post("/:uid/follow", async (req, res, next) => {
     }
     await Promise.all([me.save(), target.save()]);
     res.json({ following: !isFollowing, followersCount: target.followers.length });
+  } catch (e) { next(e); }
+});
+
+router.post("/:uid/view", async (req, res, next) => {
+  try {
+    const targetUid = String(req.params.uid || "").trim();
+    if (!targetUid || targetUid === req.user.uid) return res.json({ ok: true });
+    const viewer = await User.findOne({ uid: req.user.uid }).select("uid username displayName").lean();
+    if (!viewer) return res.json({ ok: true });
+    const now = new Date();
+    const hhmm = now.toTimeString().slice(0, 5);
+    const lat = req.body?.lat ?? null;
+    const lng = req.body?.lng ?? null;
+    await rtdbAdmin.ref(`notifications/${targetUid}`).push({
+      type: "profile_view",
+      viewerUid: viewer.uid,
+      viewerUsername: viewer.username || "user",
+      viewerDisplayName: viewer.displayName || viewer.username || "User",
+      time: hhmm,
+      lat,
+      lng,
+      createdAt: now.toISOString(),
+    });
+    res.json({ ok: true });
   } catch (e) { next(e); }
 });
 

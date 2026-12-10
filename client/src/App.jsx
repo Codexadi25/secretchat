@@ -11,6 +11,7 @@ import UserProfileModal from "./components/UserProfileModal";
 import Home from "./components/HomeTab";
 import TicTacToe from "./components/TicTacToeTab";
 import ChatPanel from "./components/ChatPanel";
+import ExploreTab from "./components/ExploreTab";
 import { decryptMessage, encryptMessage } from "./crypto";
 import AuthScreen from "./components/AuthScreen";
 import PermissionGate from "./components/PermissionGate";
@@ -25,6 +26,16 @@ export default function App() {
   const user = useSelector((s) => s.auth.user);
   const [profile, setProfile] = useState(null);
   const [viewingUid, setViewingUid] = useState(null);
+  const [liveNotif, setLiveNotif] = useState(null);
+  useEffect(() => {
+    if (!user?.uid || !rtdb) return;
+    const unsub = onChildAdded(ref(rtdb, `notifications/${user.uid}`), snap => {
+      const val = snap.val();
+      if (val) setLiveNotif({ id: snap.key, ...val });
+      remove(ref(rtdb, `notifications/${user.uid}/${snap.key}`)).catch(() => {});
+    });
+    return () => unsub();
+  }, [user?.uid]);
   const [rooms, setRooms] = useState([]);
   const [activeRoom, setActiveRoom] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -272,6 +283,7 @@ export default function App() {
       <div className="side-nav">
         <button className={tab === "home" ? "nav active" : "nav"} onClick={() => setTab("home")}><Sparkles size={18}/> Home</button>
         <button className={tab === "chat" ? "nav active" : "nav"} onClick={() => { setActiveRoom(null); setTab("chat"); }}><MessageCircle size={18}/> Chat</button>
+        <button className={tab === "explore" ? "nav active" : "nav"} onClick={() => setTab("explore")}><Search size={18}/> Explore</button>
         <button className={tab === "game" ? "nav active" : "nav"} onClick={() => setTab("game")}><Gamepad2 size={18}/> Tic-Tac-Toe</button>
         <button className={tab === "profile" ? "nav active" : "nav"} onClick={() => setTab("profile")}><Settings size={18}/> Profile</button>
       </div>
@@ -285,9 +297,28 @@ export default function App() {
       {notice && <div className="notice">{notice}<button onClick={() => setNotice("")}><X size={15}/></button></div>}
       {tab === "home" && <Home rooms={rooms} profile={profile} onCreate={createRoom} onJoin={joinRoom} onOpen={openRoom} onGame={() => setTab("game")} setNotice={setNotice}/>}
       {tab === "chat" && <ChatPanel room={activeRoom} peerStatus={peerStatus} reactions={reactions} deletes={deletes} profile={profile} setActiveRoom={setActiveRoom} refreshRooms={refreshRooms} messages={messages} setMessages={setMessages} user={user} rooms={rooms} onOpen={openRoom} onCreate={createRoom} onJoin={joinRoom} onBack={() => setTab("home")} setNotice={setNotice}/>}
+      {tab === "explore" && <ExploreTab onOpenProfile={setViewingUid} onStartChat={async (targetUid) => { try { const r = await api("/rooms", { method: "POST", body: JSON.stringify({ recipientUid: targetUid }) }); await refreshRooms(); openRoom(r); } catch (e) { setNotice(e.message); } }} setNotice={setNotice}/>}
       {tab === "game" && <TicTacToe/>}
       {tab === "profile" && <ProfileTab profile={profile} setProfile={setProfile} setNotice={setNotice}/>}
-      <UserProfileModal uid={viewingUid} onClose={() => setViewingUid(null)} setNotice={setNotice}/>
+      <UserProfileModal uid={viewingUid} currentUsername={profile?.username} onClose={() => { setViewingUid(null); window.history.replaceState(null, "", "/"); }} setNotice={setNotice}/>
+      {liveNotif && (
+        <div style={{ position: "fixed", top: 16, right: 16, zIndex: 90, maxWidth: 340, background: "#121622", border: "1px solid #8b7bff", borderRadius: 14, padding: 14, boxShadow: "0 12px 36px rgba(0,0,0,0.55)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <b style={{ fontSize: 13 }}>Profile view</b>
+            <button type="button" onClick={() => setLiveNotif(null)} style={{ background: "transparent", border: "none", color: "#99A3BA", cursor: "pointer" }}><X size={15}/></button>
+          </div>
+          <p style={{ margin: "0 0 10px", fontSize: 12, color: "#C9D0E3" }}>
+            <b>@{liveNotif.viewerUsername}</b> is viewing your profile at {liveNotif.time}
+            {liveNotif.lat != null && liveNotif.lng != null ? ` from ${Number(liveNotif.lat).toFixed(4)}, ${Number(liveNotif.lng).toFixed(4)}` : ""}.
+          </p>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" onClick={async () => { await api(`/profile/${encodeURIComponent(liveNotif.viewerUid)}/follow`, { method: "POST" }).catch(() => {}); setLiveNotif(null); }} style={{ background: "#8b7bff", color: "#fff", border: "none", borderRadius: 8, padding: "6px 10px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>Follow</button>
+            {liveNotif.lat != null && liveNotif.lng != null && (
+              <a href={`https://maps.google.com/?q=${liveNotif.lat},${liveNotif.lng}`} target="_blank" rel="noreferrer" style={{ background: "#1B2132", color: "#F4F6FB", border: "1px solid #273044", borderRadius: 8, padding: "6px 10px", fontSize: 12, fontWeight: 600, textDecoration: "none" }}>View Location</a>
+            )}
+          </div>
+        </div>
+      )}
       <a href={`${(import.meta.env.VITE_API_URL || "http://localhost:4000/api").replace(/\/$/, "")}/download/apk`} download="TickChat.apk" className="mobile-apk-fab">
         <Download size={15} /> Get App
       </a>
