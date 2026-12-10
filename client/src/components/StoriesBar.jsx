@@ -11,7 +11,7 @@ export default function StoriesBar({ setNotice }) {
 
   const loadStories = async () => {
     try {
-      setStories(await api("/social/stories"));
+      setStories(await api("/social/stories/meta"));
     } catch {
       // Ignore if not loaded
     }

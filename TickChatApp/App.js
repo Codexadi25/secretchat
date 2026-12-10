@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Image, KeyboardAvoidingView, Linking, Modal,
-  Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View
+  ActivityIndicator, Alert, Animated, BackHandler, FlatList, Image, KeyboardAvoidingView, Linking, Modal,
+  Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
 import { makeRedirectUri } from 'expo-auth-session';
-import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut } from 'firebase/auth';
+import { GoogleAuthProvider, createUserWithEmailAndPassword, onAuthStateChanged, sendEmailVerification, signInWithCredential, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import {
   child, onChildAdded, onDisconnect, onValue, ref, remove, set, update
 } from 'firebase/database';
@@ -18,13 +18,17 @@ import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import { Audio, Video } from 'expo-av';
+import { AudioModule, RecordingPresets, createAudioPlayer, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
+import { VideoView, useVideoPlayer } from 'expo-video';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { auth, rtdb, firebaseConfigErrors } from './src/firebase';
 import { api } from './src/api';
+import { checkForAppUpdate } from './src/updater';
+import StoriesBar from './src/components/StoriesBar';
+import { C, cartoons, styles } from './src/theme';
+import { Avatar, Button, IconButton, NavButton, SectionHeader, TextPrompt } from './src/components/UI';
 import { encryptMessage, decryptMessage } from './src/crypto';
-import { C, cartoons } from './src/theme';
 import { fromByteArray } from 'base64-js';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -42,6 +46,17 @@ export default function App() {
   const [profile, setProfile] = useState(null);
   const [rooms, setRooms] = useState([]);
   const [activeRoom, setActiveRoom] = useState(null);
+  const [viewingUid, setViewingUid] = useState(null);
+  const [updateInfo, setUpdateInfo] = useState(null);
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (viewingUid) { setViewingUid(null); return true; }
+      if (tab === 'room') { setActiveRoom(null); setTab('chat'); refreshRooms().catch(() => {}); return true; }
+      if (tab !== 'home') { setTab('home'); return true; }
+      return false;
+    });
+    return () => sub.remove();
+  }, [tab, viewingUid, refreshRooms]);
   const [tab, setTab] = useState('home');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -89,6 +104,15 @@ export default function App() {
     } catch (e) { setNotice(e.message); }
     finally { setBusy(false); }
   }, [refreshRooms]);
+  const startDirectChat = async targetUid => {
+    try {
+      const room = await api('/rooms', { method: 'POST', body: JSON.stringify({ recipientUid: targetUid }) });
+      await refreshRooms();
+      setViewingUid(null);
+      setActiveRoom(room);
+      setTab('room');
+    } catch (e) { setNotice(e.message); }
+  };
 
   const openRoom = room => {
     if (!room.code) return setNotice('The server did not return this room encryption code. Rejoin the room using its Chatroom ID.');
@@ -96,8 +120,14 @@ export default function App() {
   };
 
   const logout = async () => {
-    try { await signOut(auth); setActiveRoom(null); setTab('home'); }
-    catch (e) { setNotice(e.message); }
+    try {
+      if (firebaseUser?.uid && rtdb) {
+        await Promise.all(
+          rooms.map(r => set(ref(rtdb, `presence/${r.roomId}/${firebaseUser.uid}`), { online: false, typing: false, lastSeen: Date.now() }).catch(() => {}))
+        );
+      }
+      await signOut(auth); setActiveRoom(null); setTab('home');
+    } catch (e) { setNotice(e.message); }
   };
 
   if (firebaseConfigErrors.length) return <ConfigHelp missing={firebaseConfigErrors} />;
@@ -116,19 +146,33 @@ export default function App() {
       </View>
       {notice ? <Pressable onPress={() => setNotice('')} style={styles.notice}><Text style={styles.noticeText}>{notice}</Text><Ionicons name="close" color={C.text} size={17}/></Pressable> : null}
       <View style={styles.content}>
-        {tab === 'home' && <HomeScreen profile={profile} rooms={rooms} onCreate={() => setPrompt({ title: 'Create private chat', placeholder: 'Custom ID (optional)', confirm: 'Create', onSubmit: createRoom })} onJoin={() => setPrompt({ title: 'Join a chat', placeholder: 'Enter @chatroom_id', confirm: 'Join', onSubmit: joinRoom })} onOpen={openRoom} onGame={() => setTab('game')} setNotice={setNotice}/>}
+        {tab === 'home' && <GameScreen/>}
         {tab === 'chat' && <ChatListScreen rooms={rooms} profile={profile} onOpen={openRoom} onCreate={() => setPrompt({ title: 'Create private chat', placeholder: 'Custom ID (optional)', confirm: 'Create', onSubmit: createRoom })} onJoin={() => setPrompt({ title: 'Join a chat', placeholder: 'Enter @chatroom_id', confirm: 'Join', onSubmit: joinRoom })} setNotice={setNotice}/>}
-        {tab === 'room' && activeRoom && <ChatRoomScreen room={activeRoom} user={firebaseUser} profile={profile} onBack={() => { setTab('chat'); refreshRooms().catch(() => {}); }} setNotice={setNotice} onRoomUpdated={room => setActiveRoom(room)}/>}
-        {tab === 'game' && <GameScreen/>}
+        {tab === 'room' && activeRoom && <ChatRoomScreen room={activeRoom} user={firebaseUser} profile={profile} onBack={() => { setActiveRoom(null); setTab('chat'); refreshRooms().catch(() => {}); }} onOpenProfile={setViewingUid} setNotice={setNotice} onRoomUpdated={room => setActiveRoom(room)}/>}
+        {tab === 'explore' && <ExploreScreen profile={profile} setNotice={setNotice} onOpenProfile={setViewingUid} onStartChat={startDirectChat}/>}
         {tab === 'profile' && <ProfileScreen profile={profile} setProfile={setProfile} setNotice={setNotice} onLogout={logout}/>}
       </View>
       <View style={styles.bottomNav}>
-        <NavButton icon="sparkles" label="Home" active={tab === 'home'} onPress={() => setTab('home')}/>
+        <NavButton icon="game-controller" label="Home" active={tab === 'home'} onPress={() => setTab('home')}/>
         <NavButton icon="chatbubble-ellipses" label="Chat" active={tab === 'chat' || tab === 'room'} onPress={() => setTab('chat')}/>
-        <NavButton icon="game-controller" label="Game" active={tab === 'game'} onPress={() => setTab('game')}/>
+        <NavButton icon="compass" label="Explore" active={tab === 'explore'} onPress={() => setTab('explore')}/>
         <NavButton icon="person-circle" label="Profile" active={tab === 'profile'} onPress={() => setTab('profile')}/>
       </View>
       <TextPrompt visible={!!prompt} config={prompt} busy={busy} onClose={() => setPrompt(null)} onSubmit={value => { const fn = prompt?.onSubmit; setPrompt(null); fn?.(value); }}/>
+      <UserProfileModal uid={viewingUid} onClose={() => setViewingUid(null)} onStartChat={startDirectChat} setNotice={setNotice}/>
+      <Modal visible={!!updateInfo} transparent animationType="fade" onRequestClose={() => setUpdateInfo(null)}>
+        <View style={styles.modalShade}>
+          <View style={styles.dialog}>
+            <Text style={styles.sectionTitle}>Update Available</Text>
+            <Text style={[styles.caption, { marginBottom: 8 }]}>Current: v{updateInfo?.currentVersion} → New: v{updateInfo?.latestVersion}</Text>
+            <Text style={[styles.body, { marginBottom: 16 }]}>{updateInfo?.notes}</Text>
+            <View style={styles.row}>
+              <Button title="Later" variant="secondary" onPress={() => setUpdateInfo(null)}/>
+              <Button title="Install / Update" icon="download-outline" onPress={() => { updateInfo?.applyUpdate?.(); setUpdateInfo(null); }}/>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -152,10 +196,14 @@ function AuthScreen() {
   const [error, setError] = useState('');
   const [agree, setAgree] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
+  const [isSignUp, setIsSignUp] = useState(false);
   const [request, response, promptAsync] = Google.useAuthRequest({
     androidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID,
     webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
-    redirectUri: makeRedirectUri({ scheme: 'tickchat', path: 'oauthredirect' }),
+    redirectUri: process.env.EXPO_PUBLIC_GOOGLE_REDIRECT_URI || makeRedirectUri({ scheme: 'tickchat', path: 'oauthredirect' }),
     scopes: ['openid', 'profile', 'email']
   });
   useEffect(() => {
@@ -167,49 +215,52 @@ function AuthScreen() {
       signInWithCredential(auth, credential).catch(e => setError(e.message)).finally(() => setLoading(false));
     } else if (response?.type === 'error') setError(response.error?.message || 'Google sign-in failed.');
   }, [response]);
-  return <SafeAreaView style={[styles.safe, styles.authWrap]}>
-    <View style={styles.authCard}>
-      <LinearGradient colors={['#A493FF', '#6855D9']} style={[styles.brandIcon, { width: 58, height: 58, borderRadius: 20 }]}><Ionicons name="lock-closed" size={27} color={C.white}/></LinearGradient>
-      <Text style={styles.eyebrow}>A LITTLE SPACE FOR TWO</Text>
-      <Text style={styles.authTitle}>Keep it <Text style={{ color: C.purple }}>between you.</Text></Text>
-      <Text style={[styles.body, { textAlign: 'center', marginBottom: 20 }]}>Private conversations, encrypted before they leave your device.</Text>
-      <Pressable onPress={() => setAgree(v => !v)} style={styles.consentRow}><View style={[styles.checkbox, agree && styles.checkboxOn]}>{agree ? <Ionicons name="checkmark" size={14} color={C.bg}/> : null}</View><Text style={styles.caption}>I agree to the login policy. Camera, microphone and location will only be requested when I choose to use those features.</Text></Pressable>
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
-      <Button title={loading ? 'Signing in…' : 'Continue with Google'} icon="logo-google" disabled={!agree || !request || loading} onPress={() => promptAsync()}/>
-      <Text style={[styles.caption, { textAlign: 'center', marginTop: 16 }]}>Your Google email and real name are not used as your public display name.</Text>
-      <Text style={[styles.caption, { textAlign: 'center', marginTop: 8 }]}>Google sign-in requires Android and Web OAuth client IDs in .env.</Text>
-    </View>
+  const handleEmailAuth = async () => {
+    const trimmed = email.trim();
+    const trimmedPhone = phone.trim();
+    if (!trimmed || !password) return setError('Enter both email and password.');
+    if (isSignUp && !/^\+[1-9]\d{6,14}$/.test(trimmedPhone)) return setError('Enter a valid phone number with country code (e.g. +919876543210).');
+    if (password.length < 6) return setError('Password must be at least 6 characters.');
+    setError('');
+    setLoading(true);
+    try {
+      if (isSignUp) {
+        const cred = await createUserWithEmailAndPassword(auth, trimmed, password);
+        await sendEmailVerification(cred.user).catch(() => {});
+        await api('/profile/me', { method: 'PUT', body: JSON.stringify({ phone: trimmedPhone }) }).catch(() => {});
+      } else {
+        await signInWithEmailAndPassword(auth, trimmed, password);
+      }
+    } catch (e) { setError(e.message); }
+    finally { setLoading(false); }
+  };
+  return <SafeAreaView style={styles.safe}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={styles.authWrap} keyboardShouldPersistTaps="handled">
+        <View style={styles.authCard}>
+          <View style={{ alignItems: 'center' }}>
+            <LinearGradient colors={['#A493FF', '#6855D9']} style={[styles.brandIcon, { width: 58, height: 58, borderRadius: 20, marginBottom: 10 }]}><Ionicons name="lock-closed" size={27} color={C.white}/></LinearGradient>
+            <Text style={styles.eyebrow}>A LITTLE SPACE FOR TWO</Text>
+            <Text style={styles.authTitle}>Keep it <Text style={{ color: C.purple }}>between you.</Text></Text>
+            <Text style={[styles.body, { textAlign: 'center', marginBottom: 20 }]}>Private conversations, encrypted before they leave your device.</Text>
+          </View>
+          <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholder="Email address" placeholderTextColor={C.dim} style={[styles.input, { width: '100%' }]}/>
+          {isSignUp ? <TextInput value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="Phone number (e.g. +919876543210)" placeholderTextColor={C.dim} style={[styles.input, { width: '100%' }]}/> : null}
+          <TextInput value={password} onChangeText={setPassword} secureTextEntry placeholder="Password (min 6 characters)" placeholderTextColor={C.dim} style={[styles.input, { width: '100%' }]}/>
+          <Pressable onPress={() => setAgree(v => !v)} style={styles.consentRow}><View style={[styles.checkbox, agree && styles.checkboxOn]}>{agree ? <Ionicons name="checkmark" size={14} color={C.bg}/> : null}</View><Text style={[styles.caption, { flex: 1, lineHeight: 17 }]}>I agree to the login policy. Camera, microphone and location will only be requested when I choose to use those features.</Text></Pressable>
+          {error ? <Text style={styles.errorText}>{error}</Text> : null}
+          <Button title={loading ? 'Please wait…' : isSignUp ? 'Create account' : 'Sign in with Email'} icon="mail" disabled={!agree || loading} onPress={handleEmailAuth} style={{ width: '100%' }}/>
+          <Pressable onPress={() => { setIsSignUp(v => !v); setError(''); }} style={{ marginTop: 12, marginBottom: 4, alignSelf: 'center' }}><Text style={styles.link}>{isSignUp ? 'Already have an account? Sign in' : 'Need an account? Sign up'}</Text></Pressable>
+          <View style={styles.authDivider}><View style={styles.authDividerLine}/><Text style={styles.caption}>OR</Text><View style={styles.authDividerLine}/></View>
+          <Button title={loading ? 'Signing in…' : 'Continue with Google'} icon="logo-google" variant="secondary" disabled={!agree || !request || loading} onPress={() => promptAsync()} style={{ width: '100%' }}/>
+          <Text style={[styles.caption, { textAlign: 'center', marginTop: 16 }]}>Your email and real name are not used as your public display name.</Text>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   </SafeAreaView>;
 }
 
-function TextPrompt({ visible, config, busy, onClose, onSubmit }) {
-  const [value, setValue] = useState('');
-  useEffect(() => { if (visible) setValue(''); }, [visible]);
-  return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-    <View style={styles.modalShade}><View style={styles.dialog}><Text style={styles.sectionTitle}>{config?.title}</Text><TextInput autoFocus value={value} onChangeText={setValue} placeholder={config?.placeholder} placeholderTextColor={C.dim} style={styles.input}/><View style={styles.row}><Button title="Cancel" variant="secondary" onPress={onClose}/><Button title={busy ? 'Please wait…' : config?.confirm || 'Continue'} disabled={busy} onPress={() => onSubmit(value)}/></View></View></View>
-  </Modal>;
-}
-
-function Button({ title, onPress, icon, variant = 'primary', disabled = false, small = false }) {
-  const colors = variant === 'primary' ? ['#A294FF', '#7663E9'] : variant === 'ghost' ? ['transparent', 'transparent'] : ['#252B3D', '#1B2334'];
-  return <Pressable onPress={onPress} disabled={disabled} style={disabled ? { opacity: 0.45 } : null}>
-    <LinearGradient colors={colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.button, variant === 'secondary' && styles.buttonSecondary, variant === 'ghost' && styles.buttonGhost, small && { paddingVertical: 8, paddingHorizontal: 11 }]}>
-      {icon ? <Ionicons name={icon} size={16} color={variant === 'primary' ? C.white : C.text}/> : null}<Text style={[styles.buttonText, variant !== 'primary' && { color: C.text }, small && { fontSize: 12 }]}>{title}</Text>
-    </LinearGradient>
-  </Pressable>;
-}
-function IconButton({ name, onPress, color = C.muted, size = 20 }) {
-  return <Pressable onPress={onPress} hitSlop={8} style={styles.iconButton}><Ionicons name={name} size={size} color={color}/></Pressable>;
-}
-function NavButton({ icon, label, active, onPress }) {
-  return <Pressable onPress={onPress} style={styles.navItem}><Ionicons name={icon} size={21} color={active ? C.purple : C.dim}/><Text style={[styles.navLabel, active && { color: C.purple }]}>{label}</Text>{active ? <View style={styles.navIndicator}/> : null}</Pressable>;
-}
-function SectionHeader({ eyebrow, title, right }) {
-  return <View style={[styles.row, { justifyContent: 'space-between', marginBottom: 12 }]}><View><Text style={styles.eyebrow}>{eyebrow}</Text><Text style={styles.sectionTitle}>{title}</Text></View>{right}</View>;
-}
-function Avatar({ name, uri, size = 48 }) {
-  return uri ? <Image source={{ uri }} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: C.panel2 }}/> : <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }]}><Text style={{ color: C.purple, fontWeight: '800', fontSize: size * .38 }}>{initials(name)}</Text></View>;
-}
+// UI components imported from ./src/components/UI
 
 function HomeScreen({ profile, rooms, onCreate, onJoin, onOpen, onGame, setNotice }) {
   const [stories, setStories] = useState([]);
@@ -244,7 +295,9 @@ function HomeScreen({ profile, rooms, onCreate, onJoin, onOpen, onGame, setNotic
 }
 
 function RoomRow({ room, index, onPress }) {
-  return <Pressable onPress={onPress} style={styles.roomRow}><Avatar name={cartoons[index % cartoons.length]} size={44}/><View style={{ flex: 1 }}><Text style={styles.roomName}>@{room.handle || room.roomId?.slice(0, 9)}</Text><Text style={styles.caption}>Private room · {room.members?.length || 1}/2 members</Text></View>{room.messageCount > 0 ? <Text style={styles.count}>{room.messageCount}</Text> : <Ionicons name="chevron-forward" color={C.dim} size={18}/>}</Pressable>;
+  const title = room.peer?.displayName || room.peer?.username || `@${room.handle || room.roomId?.slice(0, 9)}`;
+  const subtitle = room.peer ? `@${room.peer.username}` : `Group room · ${room.members?.length || 1} members`;
+  return <Pressable onPress={onPress} style={styles.roomRow}><Avatar uri={room.peer?.photoURL} name={room.peer?.displayName || room.peer?.username || cartoons[index % cartoons.length]} size={44}/><View style={{ flex: 1 }}><Text style={styles.roomName}>{title}</Text><Text style={styles.caption}>{subtitle}</Text></View>{room.messageCount > 0 ? <Text style={styles.count}>{room.messageCount}</Text> : <Ionicons name="chevron-forward" color={C.dim} size={18}/>}</Pressable>;
 }
 function EmptyState({ icon, title, subtitle }) {
   return <View style={styles.empty}><Ionicons name={icon} size={30} color={C.dim}/><Text style={styles.emptyTitle}>{title}</Text><Text style={styles.caption}>{subtitle}</Text></View>;
@@ -274,7 +327,7 @@ function ChatListScreen({ rooms, profile, onOpen, onCreate, onJoin, setNotice })
   </ScrollView>;
 }
 
-function ChatRoomScreen({ room, user, profile, onBack, setNotice, onRoomUpdated }) {
+function ChatRoomScreen({ room, user, profile, onBack, onOpenProfile, setNotice, onRoomUpdated }) {
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
   const [peer, setPeer] = useState({ online: false, typing: false, lastSeen: null });
@@ -305,11 +358,14 @@ function ChatRoomScreen({ room, user, profile, onBack, setNotice, onRoomUpdated 
       try {
         const archive = await api(`/messages/${room.roomId}/export`);
         const restored = [];
-        for (const item of archive.messages || []) {
+        const recentArchive = (archive.messages || []).slice(-15);
+        for (const item of recentArchive) {
+          if (cancelled) break;
           try {
-            const payload = JSON.parse(decryptMessage(item.envelope, room.code, room.roomId));
+            const payload = JSON.parse(await decryptMessage(item.envelope, room.code, room.roomId));
             restored.push({ id: payload.clientMsgId || item.messageId || item._id, ...payload, senderId: item.senderId, createdAt: item.createdAt, incoming: item.senderId !== user.uid, status: 'seen' });
           } catch {}
+          await new Promise(r => setTimeout(r, 16));
         }
         if (!cancelled) setMessages(restored);
       } catch (e) { if (!cancelled) setNotice(`Archive could not be loaded: ${e.message}`); }
@@ -334,7 +390,7 @@ function ChatRoomScreen({ room, user, profile, onBack, setNotice, onRoomUpdated 
       const item = snap.val();
       if (!item || item.roomId !== room.roomId) return;
       try {
-        const payload = JSON.parse(decryptMessage(item.envelope, room.code, room.roomId));
+        const payload = JSON.parse(await decryptMessage(item.envelope, room.code, room.roomId));
         const id = payload.clientMsgId || snap.key;
         setMessages(prev => prev.some(m => m.id === id) ? prev : [...prev, { id, ...payload, senderId: item.senderId, createdAt: item.createdAt, incoming: item.senderId !== user.uid, status: item.senderId === user.uid ? 'sent' : 'seen' }]);
         if (item.senderId !== user.uid && payload.clientMsgId) await set(ref(rtdb, `receipts/${room.roomId}/${item.senderId}/${payload.clientMsgId}`), 'seen');
@@ -347,20 +403,40 @@ function ChatRoomScreen({ room, user, profile, onBack, setNotice, onRoomUpdated 
     };
   }, [room.roomId, room.code, user.uid]);
 
+  const sendingRef = useRef(false);
+  const archiveQueueRef = useRef([]);
+  const flushArchiveQueue = useCallback(async () => {
+    if (!archiveQueueRef.current.length) return;
+    const batch = archiveQueueRef.current.splice(0, archiveQueueRef.current.length);
+    for (const item of batch) {
+      await api('/messages/archive', { method: 'POST', body: JSON.stringify(item) }).catch(() => {});
+    }
+  }, []);
+  useEffect(() => () => { flushArchiveQueue(); }, [flushArchiveQueue]);
+
   const sendPayload = async payload => {
+    if (sendingRef.current) return;
     if (!recipientId) { setNotice('This room has one member. Ask your recipient to join before sending messages.'); return; }
+    sendingRef.current = true;
     setSending(true);
+    setDraft(''); setReplyTo(null);
     const createdAt = new Date().toISOString();
     const clientMsgId = `${user.uid}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const body = { clientMsgId, text: payload.text || '', replyTo: payload.replyTo || null, voiceNote: payload.voiceNote || null, voiceMime: payload.voiceMime || 'audio/mp4', imageData: payload.imageData || null, imageMime: payload.imageMime || null, location: payload.location || null };
+    setMessages(prev => prev.some(m => m.id === clientMsgId) ? prev : [...prev, { id: clientMsgId, ...body, senderId: user.uid, createdAt, incoming: false, status: 'sending' }]);
     try {
-      const envelope = encryptMessage(JSON.stringify(body), room.code, room.roomId);
-      await api('/messages/archive', { method: 'POST', body: JSON.stringify({ roomId: room.roomId, recipientId, envelope, createdAt }) });
+      const envelope = await encryptMessage(JSON.stringify(body), room.code, room.roomId);
       await api('/messages/deliver', { method: 'POST', body: JSON.stringify({ roomId: room.roomId, recipientId, envelope, createdAt }) });
-      setMessages(prev => prev.some(m => m.id === clientMsgId) ? prev : [...prev, { id: clientMsgId, ...body, senderId: user.uid, createdAt, incoming: false, status: peer.online ? 'delivered' : 'sent' }]);
-      setDraft(''); setReplyTo(null);
-    } catch (e) { setNotice(e.message); }
-    finally { setSending(false); }
+      archiveQueueRef.current.push({ roomId: room.roomId, recipientId, envelope, createdAt });
+      if (archiveQueueRef.current.length >= 10) flushArchiveQueue();
+      setMessages(prev => prev.map(m => m.id === clientMsgId ? { ...m, status: peer.online ? 'delivered' : 'sent' } : m));
+    } catch (e) {
+      setMessages(prev => prev.filter(m => m.id !== clientMsgId));
+      setNotice(e.message);
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
   };
 
   const updateTyping = value => {
@@ -395,25 +471,27 @@ function ChatRoomScreen({ room, user, profile, onBack, setNotice, onRoomUpdated 
     } catch (e) { setNotice(e.message); }
   };
 
+  const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const startRecording = async () => {
     try {
-      const permission = await Audio.requestPermissionsAsync();
+      const permission = await AudioModule.requestRecordingPermissionsAsync();
       if (!permission.granted) return setNotice('Microphone permission was not granted.');
-      await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
-      const result = await Audio.Recording.createAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
-      setRecording(result.recording);
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await audioRecorder.prepareToRecordAsync();
+      audioRecorder.record();
+      setRecording(audioRecorder);
     } catch (e) { setNotice(`Could not start recording: ${e.message}`); }
   };
   const stopRecording = async () => {
     if (!recording) return;
     try {
       setRecordingBusy(true);
-      await recording.stopAndUnloadAsync();
-      const uri = recording.getURI(); setRecording(null);
+      await audioRecorder.stop();
+      const uri = audioRecorder.uri; setRecording(null);
       const info = await FileSystem.getInfoAsync(uri);
       if (!info.exists || info.size > 2_800_000) return setNotice('Voice note is too large for the current API request limit. Record a shorter note.');
       const base64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
-      await Audio.setAudioModeAsync({ allowsRecordingIOS: false, playsInSilentModeIOS: true });
+      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
       await sendPayload({ text: '🎤 Voice note', voiceNote: `data:audio/mp4;base64,${base64}`, voiceMime: 'audio/mp4' });
     } catch (e) { setNotice(e.message); }
     finally { setRecordingBusy(false); }
@@ -421,16 +499,16 @@ function ChatRoomScreen({ room, user, profile, onBack, setNotice, onRoomUpdated 
 
   const playVoice = async message => {
     try {
-      if (playing) { await playing.sound.stopAsync(); await playing.sound.unloadAsync(); setPlaying(null); }
+      if (playing) { playing.sound.pause(); playing.sound.remove(); setPlaying(null); }
       if (playing?.id === message.id) return;
       const match = message.voiceNote.match(/^data:([^;]+);base64,(.+)$/);
       if (!match) return;
       const uri = `${FileSystem.cacheDirectory}tickchat-${message.id.replace(/[^a-z0-9]/gi, '')}.m4a`;
       await FileSystem.writeAsStringAsync(uri, match[2], { encoding: FileSystem.EncodingType.Base64 });
-      const result = await Audio.Sound.createAsync({ uri });
-      setPlaying({ id: message.id, sound: result.sound });
-      result.sound.setOnPlaybackStatusUpdate(status => { if (status.didJustFinish) { result.sound.unloadAsync().catch(() => {}); setPlaying(null); } });
-      await result.sound.playAsync();
+      const player = createAudioPlayer({ uri });
+      setPlaying({ id: message.id, sound: player });
+      player.addListener('playbackStatusUpdate', status => { if (status.didJustFinish) { try { player.remove(); } catch {} setPlaying(null); } });
+      player.play();
     } catch (e) { setNotice(`Audio playback failed: ${e.message}`); }
   };
 
@@ -489,10 +567,10 @@ function ChatRoomScreen({ room, user, profile, onBack, setNotice, onRoomUpdated 
 
   return <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <View style={styles.chatHeader}>
-      <IconButton name="arrow-back" onPress={onBack}/><Avatar name={room.handle || 'T'} size={40}/><View style={{ flex: 1 }}><Text style={styles.roomName}>@{room.handle || room.roomId.slice(0, 10)}</Text><Text style={[styles.caption, peer.online && { color: C.green }]}>{peer.typing ? 'typing…' : peer.online ? 'Online' : peer.lastSeen ? `Last seen ${fmtTime(peer.lastSeen)}` : 'Offline'}</Text></View><View style={styles.e2ePill}><Ionicons name="lock-closed" size={11} color={C.purple}/><Text style={styles.caption}>AES-GCM</Text></View><IconButton name="refresh" onPress={refreshRoom}/><IconButton name="search" onPress={() => setShowSearch(v => !v)}/><IconButton name="settings-outline" onPress={() => setSettings(true)}/>
+      <IconButton name="arrow-back" onPress={onBack}/><Pressable onPress={() => room.peer?.uid && onOpenProfile?.(room.peer.uid)} style={[styles.row, { flex: 1 }]}><Avatar uri={room.peer?.photoURL} name={room.peer?.displayName || room.peer?.username || room.handle || 'T'} size={40}/><View style={{ flex: 1 }}><Text style={styles.roomName}>{room.peer ? `${room.peer.displayName || room.peer.username} (@${room.peer.username})` : `@${room.handle || room.roomId.slice(0, 10)}`}</Text><Text style={[styles.caption, peer.online && { color: C.green }]}>{room.peer ? `@${room.peer.username} · ` : ''}{peer.typing ? 'typing…' : peer.online ? 'Online' : peer.lastSeen ? `Last seen ${fmtTime(peer.lastSeen)}` : 'Offline'}</Text></View></Pressable><View style={styles.e2ePill}><Ionicons name="lock-closed" size={11} color={C.purple}/><Text style={styles.caption}>AES-GCM</Text></View><IconButton name="refresh" onPress={refreshRoom}/><IconButton name="search" onPress={() => setShowSearch(v => !v)}/><IconButton name="settings-outline" onPress={() => setSettings(true)}/>
     </View>
     {showSearch ? <TextInput value={searchText} onChangeText={setSearchText} placeholder="Search messages" placeholderTextColor={C.dim} style={styles.input}/> : null}
-    <FlatList ref={listRef} data={filtered} keyExtractor={item => item.id} contentContainerStyle={styles.messageList} onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })} ListEmptyComponent={<EmptyState icon="lock-closed-outline" title="Your conversation starts here." subtitle="Messages are encrypted on your device."/>} renderItem={({ item }) => {
+    <FlatList ref={listRef} data={filtered} keyExtractor={item => item.id} contentContainerStyle={styles.messageList} ListEmptyComponent={<EmptyState icon="lock-closed-outline" title="Your conversation starts here." subtitle="Messages are encrypted on your device."/>} renderItem={({ item }) => {
       const deletedAll = deletes[item.id]; const removed = item.deletedForMe || deletedAll;
       const emotes = Object.values(reactions[item.id] || {});
       return <Pressable onLongPress={() => !removed && messageAction(item)} delayLongPress={400} style={[styles.bubble, item.incoming ? styles.bubbleIn : styles.bubbleOut]}>
@@ -508,7 +586,7 @@ function ChatRoomScreen({ room, user, profile, onBack, setNotice, onRoomUpdated 
         <Text style={styles.messageMeta}>{fmtTime(item.createdAt)} · {item.incoming ? 'Received' : item.status === 'seen' ? 'Seen ✓✓' : item.status === 'delivered' ? 'Delivered ✓✓' : 'Sent ✓'}</Text>
       </Pressable>;
     }}/>
-    {peer.typing ? <Text style={[styles.caption, { paddingHorizontal: 16, paddingBottom: 5 }]}>Your contact is typing…</Text> : null}
+    {peer.typing ? <TypingDots /> : null}
     {replyTo ? <View style={styles.replyBar}><Text numberOfLines={1} style={styles.caption}>Replying to: {replyTo.text}</Text><IconButton name="close" onPress={() => setReplyTo(null)}/></View> : null}
     <View style={styles.composerTools}>
       <IconButton name="happy-outline" onPress={() => setEmojiOpen(v => !v)}/>
@@ -532,9 +610,26 @@ function ChatRoomScreen({ room, user, profile, onBack, setNotice, onRoomUpdated 
       </View></View>
     </Modal>
     <Modal visible={settings} transparent animationType="slide" onRequestClose={() => setSettings(false)}>
-      <View style={styles.modalShade}><ScrollView style={{ width: '100%', maxHeight: '92%' }} contentContainerStyle={styles.settingsSheet}><View style={styles.rowBetween}><Text style={styles.sectionTitle}>Chat security</Text><IconButton name="close" onPress={() => setSettings(false)}/></View><Text style={styles.eyebrow}>YOUR 36-CHARACTER CHAT CODE</Text><Text selectable style={styles.codeText}>{room.code?.match(/.{1,6}/g)?.join(' ')}</Text><Button title="Copy encryption code" icon="copy-outline" variant="secondary" onPress={() => Clipboard.setStringAsync(room.code || '')}/><Text style={[styles.caption, { marginTop: 12 }]}>Chatroom ID</Text><Text style={styles.roomName}>@{room.handle || room.roomId}</Text><Button title="Copy Chatroom ID" icon="copy-outline" variant="secondary" onPress={() => Clipboard.setStringAsync(`@${room.handle || room.roomId}`)}/><TextInput value={newHandle} onChangeText={setNewHandle} placeholder="Change Chatroom ID" placeholderTextColor={C.dim} style={styles.input}/><Button title="Save Chatroom ID" onPress={changeHandle}/><View style={styles.divider}/><View style={styles.rowBetween}><Text style={styles.body}>Encrypted archive</Text><Text style={{ color: C.green }}>On</Text></View><Text style={styles.caption}>Messages are encrypted before delivery and archive. Important: this backend currently stores the room code in MongoDB, so it is not zero-knowledge against the server/database administrator.</Text><View style={styles.row}><Button title="Export archive" icon="download-outline" variant="secondary" onPress={exportArchive}/><Button title="Import archive" icon="cloud-upload-outline" variant="secondary" onPress={importArchive}/></View><Text style={styles.caption}>One-time view is not implemented in the current web client; archive messages remain stored as encrypted records.</Text></ScrollView></View>
+      <View style={styles.modalShade}><ScrollView style={{ width: '100%', maxHeight: '92%' }} contentContainerStyle={styles.settingsSheet}><View style={styles.rowBetween}><Text style={styles.sectionTitle}>Chat security</Text><IconButton name="close" onPress={() => setSettings(false)}/></View><Text style={styles.eyebrow}>YOUR 36-CHARACTER CHAT CODE (6×6 MATRIX)</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', width: 246, gap: 5, marginVertical: 10, alignSelf: 'center' }}>{(room.code || '').slice(0, 36).split('').map((ch, idx) => <View key={idx} style={{ width: 36, height: 36, borderRadius: 8, backgroundColor: C.input, borderWidth: 1, borderColor: C.border, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: C.purple, fontSize: 15, fontWeight: '800' }}>{ch}</Text></View>)}</View><Button title="Copy encryption code" icon="copy-outline" variant="secondary" onPress={() => Clipboard.setStringAsync(room.code || '')}/><Text style={[styles.caption, { marginTop: 12 }]}>Chatroom ID</Text><Text style={styles.roomName}>@{room.handle || room.roomId}</Text><Button title="Copy Chatroom ID" icon="copy-outline" variant="secondary" onPress={() => Clipboard.setStringAsync(`@${room.handle || room.roomId}`)}/><TextInput value={newHandle} onChangeText={setNewHandle} placeholder="Change Chatroom ID" placeholderTextColor={C.dim} style={styles.input}/><Button title="Save Chatroom ID" onPress={changeHandle}/><View style={styles.divider}/><View style={styles.rowBetween}><Text style={styles.body}>Encrypted archive</Text><Text style={{ color: C.green }}>On</Text></View><Text style={styles.caption}>Messages are encrypted before delivery and archive. Important: this backend currently stores the room code in MongoDB, so it is not zero-knowledge against the server/database administrator.</Text><View style={styles.row}><Button title="Export archive" icon="download-outline" variant="secondary" onPress={exportArchive}/><Button title="Import archive" icon="cloud-upload-outline" variant="secondary" onPress={importArchive}/></View><Text style={styles.caption}>One-time view is not implemented in the current web client; archive messages remain stored as encrypted records.</Text></ScrollView></View>
     </Modal>
   </KeyboardAvoidingView>;
+}
+
+function TypingDots() {
+  const dots = useRef([new Animated.Value(0), new Animated.Value(0), new Animated.Value(0)]).current;
+  useEffect(() => {
+    const anims = dots.map((d, i) => Animated.loop(Animated.sequence([
+      Animated.delay(i * 200),
+      Animated.timing(d, { toValue: -4, duration: 240, useNativeDriver: true }),
+      Animated.timing(d, { toValue: 0, duration: 240, useNativeDriver: true }),
+      Animated.delay(720 - i * 200)
+    ])));
+    anims.forEach(a => a.start());
+    return () => anims.forEach(a => a.stop());
+  }, []);
+  return <View style={[styles.bubble, styles.bubbleIn, { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 14, marginBottom: 6, paddingHorizontal: 16, paddingVertical: 12 }]}>
+    {dots.map((translateY, i) => <Animated.View key={i} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: C.muted, transform: [{ translateY }] }}/>)}
+  </View>;
 }
 
 function StoryCreatorModal({ visible, onClose, onPublished, setNotice }) {
@@ -549,7 +644,7 @@ function StoryCreatorModal({ visible, onClose, onPublished, setNotice }) {
   const [publishing, setPublishing] = useState(false);
   const [previewSound, setPreviewSound] = useState(null);
   const [mediaData, setMediaData] = useState(null);
-  useEffect(() => () => { previewSound?.unloadAsync().catch(() => {}); }, [previewSound]);
+  useEffect(() => () => { try { previewSound?.pause(); previewSound?.remove(); } catch {} }, [previewSound]);
   const chooseMedia = async camera => {
     try {
       const perm = camera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -578,12 +673,12 @@ function StoryCreatorModal({ visible, onClose, onPublished, setNotice }) {
   };
   const togglePreview = async track => {
     try {
-      if (previewSound) { await previewSound.stopAsync(); await previewSound.unloadAsync(); setPreviewSound(null); }
+      if (previewSound) { previewSound.pause(); previewSound.remove(); setPreviewSound(null); }
       if (selectedTrack?.id === track.id && previewSound) return;
       setSelectedTrack(track);
-      const result = await Audio.Sound.createAsync({ uri: track.previewUrl });
-      setPreviewSound(result.sound); await result.sound.playAsync();
-      setTimeout(() => result.sound.stopAsync().catch(() => {}), durationSec * 1000);
+      const player = createAudioPlayer({ uri: track.previewUrl });
+      setPreviewSound(player); player.play();
+      setTimeout(() => { try { player.pause(); } catch {} }, durationSec * 1000);
     } catch (e) { setNotice(e.message); }
   };
   const publish = async () => {
@@ -597,7 +692,7 @@ function StoryCreatorModal({ visible, onClose, onPublished, setNotice }) {
   };
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}><View style={styles.modalShade}><ScrollView style={styles.dialogScroll} contentContainerStyle={styles.dialog}>
     <View style={styles.rowBetween}><Text style={styles.sectionTitle}>Create 24h story</Text><IconButton name="close" onPress={onClose}/></View>
-    {!mediaData ? <><Text style={styles.caption}>Choose a photo or a video (up to 60 seconds).</Text><View style={styles.row}><Button title="Camera" icon="camera" onPress={() => chooseMedia(true)}/><Button title="Gallery" icon="images" variant="secondary" onPress={() => chooseMedia(false)}/></View></> : <>{mediaType === 'image' ? <Image source={{ uri: mediaData }} style={styles.storyPreview}/> : <Video source={{ uri: mediaData }} style={styles.storyPreview} useNativeControls resizeMode="contain"/>}<Button title="Change media" variant="secondary" onPress={() => { setMediaData(null); setAsset(null); }}/></>}
+    {!mediaData ? <><Text style={styles.caption}>Choose a photo or a video (up to 60 seconds).</Text><View style={styles.row}><Button title="Camera" icon="camera" onPress={() => chooseMedia(true)}/><Button title="Gallery" icon="images" variant="secondary" onPress={() => chooseMedia(false)}/></View></> : <>{mediaType === 'image' ? <Image source={{ uri: mediaData }} style={styles.storyPreview}/> : <StoryVideo uri={mediaData} style={styles.storyPreview}/>}<Button title="Change media" variant="secondary" onPress={() => { setMediaData(null); setAsset(null); }}/></>}
     <TextInput value={caption} onChangeText={setCaption} placeholder="Add a caption…" placeholderTextColor={C.dim} style={styles.input}/>
     <Text style={styles.eyebrow}>ADD MUSIC (OPTIONAL)</Text><View style={styles.searchRow}><TextInput value={musicQuery} onChangeText={setMusicQuery} placeholder="Search songs" placeholderTextColor={C.dim} style={styles.searchInput}/><Pressable onPress={searchMusic}><Text style={styles.link}>Search</Text></Pressable></View>
     {tracks.slice(0, 5).map(track => <Pressable key={track.id} onPress={() => togglePreview(track)} style={styles.roomRow}><View style={{ flex: 1 }}><Text style={styles.roomName}>{track.title}</Text><Text style={styles.caption}>{track.artist}</Text></View><Ionicons name={selectedTrack?.id === track.id ? 'pause-circle' : 'play-circle'} color={C.purple} size={26}/></Pressable>)}
@@ -607,22 +702,40 @@ function StoryCreatorModal({ visible, onClose, onPublished, setNotice }) {
   </ScrollView></View></Modal>;
 }
 
+function StoryVideo({ uri, style, autoPlay = false }) {
+  const player = useVideoPlayer(uri, p => { p.loop = autoPlay; if (autoPlay) p.play(); });
+  return <VideoView player={player} style={style} nativeControls contentFit="contain"/>;
+}
+
 function StoryViewerModal({ story, onClose, setNotice }) {
+  const [fullStory, setFullStory] = useState(story);
+  const [loadingMedia, setLoadingMedia] = useState(false);
   const [views, setViews] = useState(story?.views || []);
   const [reactions, setReactions] = useState(story?.reactions || []);
   const [showViewers, setShowViewers] = useState(false);
   const [sound, setSound] = useState(null);
   useEffect(() => {
-    if (!story) return;
+    if (!story) { setFullStory(null); return; }
+    setFullStory(story);
     setViews(story.views || []); setReactions(story.reactions || []); setShowViewers(false);
+    if (!story.mediaUrl && story._id) {
+      setLoadingMedia(true);
+      api(`/social/stories/${story._id}`)
+        .then(s => { setFullStory(s); setViews(s.views || []); setReactions(s.reactions || []); })
+        .catch(e => setNotice?.(e.message))
+        .finally(() => setLoadingMedia(false));
+    }
     api(`/social/stories/${story._id}/view`, { method: 'POST' }).then(r => setViews(r.views || [])).catch(() => {});
     let activeSound;
     if (story.musicPreviewUrl) {
-      Audio.Sound.createAsync({ uri: story.musicPreviewUrl, positionMillis: (story.musicStartSec || 0) * 1000 })
-        .then(async result => { activeSound = result.sound; setSound(result.sound); await result.sound.playAsync(); })
-        .catch(() => {});
+      try {
+        const player = createAudioPlayer({ uri: story.musicPreviewUrl });
+        activeSound = player; setSound(player);
+        if (story.musicStartSec) player.seekTo(story.musicStartSec);
+        player.play();
+      } catch {}
     }
-    return () => { activeSound?.stopAsync().catch(() => {}); activeSound?.unloadAsync().catch(() => {}); sound?.unloadAsync().catch(() => {}); };
+    return () => { try { activeSound?.pause(); activeSound?.remove(); } catch {} try { sound?.remove(); } catch {} };
   }, [story?._id]);
   if (!story) return null;
   const react = async emoji => {
@@ -631,10 +744,10 @@ function StoryViewerModal({ story, onClose, setNotice }) {
   };
   const playMusic = async () => {
     if (!story.musicPreviewUrl) return;
-    try { if (sound) { await sound.stopAsync(); await sound.unloadAsync(); setSound(null); return; } const r = await Audio.Sound.createAsync({ uri: story.musicPreviewUrl, positionMillis: (story.musicStartSec || 0) * 1000 }); setSound(r.sound); await r.sound.playAsync(); setTimeout(() => r.sound.stopAsync().catch(() => {}), (story.musicDurationSec || 15) * 1000); }
+    try { if (sound) { sound.pause(); sound.remove(); setSound(null); return; } const player = createAudioPlayer({ uri: story.musicPreviewUrl }); setSound(player); if (story.musicStartSec) player.seekTo(story.musicStartSec); player.play(); setTimeout(() => { try { player.pause(); } catch {} }, (story.musicDurationSec || 15) * 1000); }
     catch (e) { setNotice(e.message); }
   };
-  return <Modal visible={!!story} transparent animationType="fade" onRequestClose={onClose}><View style={styles.storyShade}><View style={styles.storyViewer}><View style={styles.rowBetween}><Text style={styles.roomName}>{story.author?.displayName || 'Story'}</Text><IconButton name="close" color={C.white} onPress={onClose}/></View>{story.mediaType === 'video' ? <Video source={{ uri: story.mediaUrl }} style={styles.storyMedia} shouldPlay isLooping resizeMode="contain" useNativeControls/> : <Image source={{ uri: story.mediaUrl }} style={styles.storyMedia} resizeMode="contain"/>}<Text style={styles.messageText}>{story.caption}</Text>{story.musicTitle ? <Pressable onPress={playMusic} style={styles.row}><Ionicons name="musical-notes" color={C.purple}/><Text style={styles.caption}>{story.musicTitle} · {story.musicArtist}</Text><Text style={styles.link}>Preview</Text></Pressable> : null}<View style={styles.rowBetween}><View style={styles.row}>{['❤️', '🔥', '😂', '😮', '👏'].map(e => <Pressable key={e} onPress={() => react(e)}><Text style={{ fontSize: 21, marginHorizontal: 3 }}>{e}</Text></Pressable>)}</View><Pressable onPress={() => setShowViewers(v => !v)}><Text style={styles.link}>{views.length} views · {reactions.length} reactions</Text></Pressable></View>{showViewers ? <View style={styles.viewerList}><Text style={styles.eyebrow}>VIEWED BY ({views.length})</Text>{views.length ? views.map((v, i) => <View key={`${v.uid}-${i}`} style={styles.rowBetween}><Text style={styles.caption}>{v.displayName}</Text><Text style={styles.caption}>@{v.username}</Text></View>) : <Text style={styles.caption}>No views yet.</Text>}{reactions.length ? <><Text style={styles.eyebrow}>REACTIONS ({reactions.length})</Text>{reactions.map((r, i) => <View key={`${r.uid}-${i}`} style={styles.rowBetween}><Text style={styles.caption}>{r.displayName}</Text><Text>{r.emoji}</Text></View>)}</> : null}</View> : null}</View></View></Modal>;
+  return <Modal visible={!!story} transparent animationType="fade" onRequestClose={onClose}><View style={styles.storyShade}><View style={styles.storyViewer}><View style={styles.rowBetween}><Text style={styles.roomName}>{fullStory?.author?.displayName || 'Story'}</Text><IconButton name="close" color={C.white} onPress={onClose}/></View>{loadingMedia || !fullStory?.mediaUrl ? <View style={[styles.storyMedia, styles.center]}><ActivityIndicator color={C.purple} size="large"/><Text style={styles.caption}>Loading story…</Text></View> : fullStory.mediaType === 'video' ? <StoryVideo uri={fullStory.mediaUrl} style={styles.storyMedia} autoPlay/> : <Image source={{ uri: fullStory.mediaUrl }} style={styles.storyMedia} resizeMode="contain"/>}<Text style={styles.messageText}>{fullStory?.caption}</Text>{story.musicTitle ? <Pressable onPress={playMusic} style={styles.row}><Ionicons name="musical-notes" color={C.purple}/><Text style={styles.caption}>{story.musicTitle} · {story.musicArtist}</Text><Text style={styles.link}>Preview</Text></Pressable> : null}<View style={styles.rowBetween}><View style={styles.row}>{['❤️', '🔥', '😂', '😮', '👏'].map(e => <Pressable key={e} onPress={() => react(e)}><Text style={{ fontSize: 21, marginHorizontal: 3 }}>{e}</Text></Pressable>)}</View><Pressable onPress={() => setShowViewers(v => !v)}><Text style={styles.link}>{views.length} views · {reactions.length} reactions</Text></Pressable></View>{showViewers ? <View style={styles.viewerList}><Text style={styles.eyebrow}>VIEWED BY ({views.length})</Text>{views.length ? views.map((v, i) => <View key={`${v.uid}-${i}`} style={styles.rowBetween}><Text style={styles.caption}>{v.displayName}</Text><Text style={styles.caption}>@{v.username}</Text></View>) : <Text style={styles.caption}>No views yet.</Text>}{reactions.length ? <><Text style={styles.eyebrow}>REACTIONS ({reactions.length})</Text>{reactions.map((r, i) => <View key={`${r.uid}-${i}`} style={styles.rowBetween}><Text style={styles.caption}>{r.displayName}</Text><Text>{r.emoji}</Text></View>)}</> : null}</View> : null}</View></View></Modal>;
 }
 
 function ProfileScreen({ profile, setProfile, setNotice, onLogout }) {
@@ -669,12 +782,56 @@ function ProfileScreen({ profile, setProfile, setNotice, onLogout }) {
     try { await api('/social/posts', { method: 'POST', body: JSON.stringify({ imageUrl: postData, caption }) }); setPostData(''); setCaption(''); await loadPosts(); }
     catch (e) { setNotice(e.message); }
   };
-  return <ScrollView contentContainerStyle={styles.scrollContent}>
-    <View style={styles.panel}><Text style={styles.eyebrow}>YOUR IDENTITY</Text><Text style={styles.sectionTitle}>Make it yours.</Text><View style={[styles.row, { marginVertical: 14 }]}><Avatar name={name} uri={photo} size={60}/><View><Text style={styles.roomName}>{name || 'Your nickname'}</Text><Text style={styles.caption}>@{username || 'username'}</Text></View></View>
-      <Text style={styles.fieldLabel}>Username (3–30 characters)</Text><TextInput value={username} onChangeText={setUsername} autoCapitalize="none" placeholder="your_username" placeholderTextColor={C.dim} style={styles.input}/><Text style={styles.fieldLabel}>Display name</Text><TextInput value={name} onChangeText={setName} maxLength={32} style={styles.input}/><Text style={styles.fieldLabel}>Profile image URL</Text><TextInput value={photo} onChangeText={setPhoto} autoCapitalize="none" placeholder="https://…" placeholderTextColor={C.dim} style={styles.input}/><View style={styles.rowWrap}>{cartoons.map(n => <Pressable key={n} onPress={() => setName(n)} style={styles.chip}><Text style={styles.caption}>{n}</Text></Pressable>)}</View><Button title={saving ? 'Saving…' : 'Save profile'} disabled={saving} onPress={save}/><Text style={[styles.caption, { marginTop: 12 }]}>Your public display name is separate from your Google identity. Username can be changed twice every 14 days.</Text>
+  const [editOpen, setEditOpen] = useState(false);
+  const [postOpen, setPostOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  return <ScrollView contentContainerStyle={styles.scrollContent} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await loadPosts(); setRefreshing(false); }} tintColor={C.purple} colors={[C.purple]}/>}>
+    <View style={[styles.rowBetween, { marginBottom: 14 }]}>
+      <Text style={styles.screenTitle}>@{username || 'username'}</Text>
+      <View style={styles.row}>
+        <IconButton name="add-circle-outline" color={C.text} onPress={() => setPostOpen(true)}/>
+        <IconButton name="log-out-outline" color={C.dim} onPress={onLogout}/>
+      </View>
     </View>
-    <View style={styles.panel}><SectionHeader eyebrow="POST IMAGES" title={`Your posts (${posts.length})`}/><Button title="Choose image" icon="image" variant="secondary" onPress={choosePost}/>{postData ? <Image source={{ uri: postData }} style={styles.postPreview}/> : null}<TextInput value={caption} onChangeText={setCaption} placeholder="Caption (optional)" placeholderTextColor={C.dim} style={styles.input}/><Button title="Publish post" disabled={!postData} onPress={publish}/><View style={styles.postsGrid}>{posts.map(p => <View key={p._id} style={styles.postItem}><Image source={{ uri: p.imageUrl }} style={styles.postImage}/>{p.caption ? <Text numberOfLines={2} style={styles.caption}>{p.caption}</Text> : null}</View>)}</View></View>
-    <Button title="Sign out" icon="log-out-outline" variant="secondary" onPress={onLogout}/>
+    <View style={[styles.row, { gap: 20, marginBottom: 12 }]}>
+      <Avatar name={name} uri={photo} size={82}/>
+      <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'space-around' }}>
+        <View style={{ alignItems: 'center' }}><Text style={styles.roomName}>{posts.length}</Text><Text style={styles.caption}>Posts</Text></View>
+        <View style={{ alignItems: 'center' }}><Text style={styles.roomName}>{profile?.followers?.length || 0}</Text><Text style={styles.caption}>Followers</Text></View>
+        <View style={{ alignItems: 'center' }}><Text style={styles.roomName}>{profile?.following?.length || 0}</Text><Text style={styles.caption}>Following</Text></View>
+      </View>
+    </View>
+    <Text style={[styles.roomName, { marginBottom: 2 }]}>{name || 'Your nickname'}</Text>
+    {profile?.bio ? <Text style={[styles.body, { marginBottom: 10 }]}>{profile.bio}</Text> : <Text style={[styles.caption, { marginBottom: 10 }]}>Private encrypted profile</Text>}
+    <View style={[styles.row, { gap: 8, marginBottom: 18 }]}>
+      <View style={{ flex: 1 }}><Button title="Edit profile" variant="secondary" small onPress={() => setEditOpen(true)}/></View>
+      <View style={{ flex: 1 }}><Button title="New post" icon="add" variant="secondary" small onPress={() => setPostOpen(true)}/></View>
+    </View>
+    <View style={styles.divider}/>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 10 }}>
+      {posts.length ? posts.map(p => <Pressable key={p._id} onLongPress={() => Alert.alert('Delete post', 'Delete this post?', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { try { await api(`/social/posts/${p._id}`, { method: 'DELETE' }); loadPosts(); } catch (e) { setNotice(e.message); } } }])} style={{ width: '32.3%', aspectRatio: 1 }}><Image source={{ uri: p.imageUrl }} style={{ width: '100%', height: '100%', borderRadius: 4, backgroundColor: C.card }}/></Pressable>) : <Text style={[styles.caption, { marginTop: 12 }]}>No posts yet. Tap New post to share your first photo.</Text>}
+    </View>
+
+    <Modal visible={editOpen} transparent animationType="slide" onRequestClose={() => setEditOpen(false)}>
+      <View style={styles.modalShade}><ScrollView style={styles.dialogScroll} contentContainerStyle={styles.dialog}>
+        <View style={styles.rowBetween}><Text style={styles.sectionTitle}>Edit profile</Text><IconButton name="close" onPress={() => setEditOpen(false)}/></View>
+        <View style={[styles.row, { marginVertical: 10 }]}><Avatar name={name} uri={photo} size={64}/><View style={[styles.row, { flex: 1, flexWrap: 'wrap' }]}><Button title="Upload photo" icon="images" variant="secondary" small onPress={async () => { const p = await ImagePicker.requestMediaLibraryPermissionsAsync(); if (!p.granted) return setNotice('Media permission was not granted.'); const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.5, allowsEditing: true, aspect: [1, 1] }); if (!r.canceled && r.assets?.[0]) { const d = dataUrlFromAsset(r.assets[0]); if (d) setPhoto(d); } }}/><Button title="Camera" icon="camera" variant="secondary" small onPress={async () => { const p = await ImagePicker.requestCameraPermissionsAsync(); if (!p.granted) return setNotice('Camera permission was not granted.'); const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], base64: true, quality: 0.5, allowsEditing: true, aspect: [1, 1] }); if (!r.canceled && r.assets?.[0]) { const d = dataUrlFromAsset(r.assets[0]); if (d) setPhoto(d); } }}/>{photo ? <Button title="Remove" variant="ghost" small onPress={() => setPhoto('')}/> : null}</View></View>
+        <Text style={styles.fieldLabel}>Username (3–30 characters)</Text><TextInput value={username} onChangeText={setUsername} autoCapitalize="none" placeholder="your_username" placeholderTextColor={C.dim} style={styles.input}/>
+        <Text style={styles.fieldLabel}>Display name</Text><TextInput value={name} onChangeText={setName} maxLength={32} style={styles.input}/>
+        <View style={styles.rowWrap}>{cartoons.map(n => <Pressable key={n} onPress={() => setName(n)} style={styles.chip}><Text style={styles.caption}>{n}</Text></Pressable>)}</View>
+        <Button title={saving ? 'Saving…' : 'Save profile'} disabled={saving} onPress={async () => { await save(); setEditOpen(false); }}/>
+      </ScrollView></View>
+    </Modal>
+
+    <Modal visible={postOpen} transparent animationType="slide" onRequestClose={() => setPostOpen(false)}>
+      <View style={styles.modalShade}><ScrollView style={styles.dialogScroll} contentContainerStyle={styles.dialog}>
+        <View style={styles.rowBetween}><Text style={styles.sectionTitle}>New post</Text><IconButton name="close" onPress={() => setPostOpen(false)}/></View>
+        <Button title="Choose image" icon="image" variant="secondary" onPress={choosePost}/>
+        {postData ? <Image source={{ uri: postData }} style={styles.postPreview}/> : null}
+        <TextInput value={caption} onChangeText={setCaption} placeholder="Write a caption…" placeholderTextColor={C.dim} style={styles.input}/>
+        <Button title="Publish post" disabled={!postData} onPress={async () => { await publish(); setPostOpen(false); }}/>
+      </ScrollView></View>
+    </Modal>
   </ScrollView>;
 }
 
@@ -690,27 +847,129 @@ function GameScreen() {
   return <ScrollView contentContainerStyle={styles.scrollContent}><View style={styles.gameCard}><Text style={styles.eyebrow}>MINI GAME</Text><Text style={styles.heroTitle}>Three in a row.</Text><Text style={styles.body}>A little friendly competition while you wait.</Text><View style={styles.scoreRow}><Text style={styles.body}>X  <Text style={styles.scoreNum}>{score.X}</Text></Text><Text style={styles.body}>Draws  <Text style={styles.scoreNum}>{score.draws}</Text></Text><Text style={styles.body}>O  <Text style={styles.scoreNum}>{score.O}</Text></Text></View><Text style={styles.gameStatus}>{winner ? `${winner} wins!` : draw ? "It's a draw." : `Player ${turn}'s turn`}</Text><View style={styles.board}>{board.map((v, i) => <Pressable key={i} onPress={() => play(i)} style={styles.cell}><Text style={[styles.cellText, v === 'X' ? { color: C.purple } : { color: C.pink }]}>{v}</Text></Pressable>)}</View><Button title={winner || draw ? 'Next round' : 'Restart game'} onPress={reset}/></View></ScrollView>;
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: C.bg }, center: { alignItems: 'center', justifyContent: 'center', gap: 12 },
-  topHeader: { minHeight: 66, paddingHorizontal: 18, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: '#171E2D' },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 }, brandIcon: { width: 38, height: 38, borderRadius: 13, backgroundColor: '#211F3B', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#38315F' },
-  brand: { color: C.text, fontSize: 17, fontWeight: '800', letterSpacing: .2 }, eyebrow: { color: C.dim, fontSize: 9, letterSpacing: 1.5, fontWeight: '800', marginBottom: 4 },
-  encryptedPill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: '#26334A', borderRadius: 20, paddingVertical: 7, paddingHorizontal: 10, backgroundColor: '#111827' }, dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.green }, pillText: { color: C.muted, fontSize: 11, fontWeight: '600' },
-  content: { flex: 1 }, scrollContent: { padding: 16, paddingBottom: 28, gap: 14 },
-  notice: { marginHorizontal: 14, marginTop: 8, backgroundColor: '#352335', borderColor: '#714052', borderWidth: 1, borderRadius: 11, padding: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, noticeText: { color: '#FFD6E1', flex: 1, fontSize: 12, marginRight: 8 },
-  bottomNav: { flexDirection: 'row', backgroundColor: '#0E1320', borderTopColor: '#1B2334', borderTopWidth: 1, paddingTop: 8, paddingBottom: Platform.OS === 'android' ? 8 : 4 }, navItem: { flex: 1, alignItems: 'center', gap: 3 }, navLabel: { color: C.dim, fontSize: 10, fontWeight: '600' }, navIndicator: { height: 3, width: 18, borderRadius: 3, backgroundColor: C.purple, marginTop: 2 },
-  hero: { minHeight: 260, padding: 20, borderRadius: 22, backgroundColor: '#141A2A', borderWidth: 1, borderColor: '#2B3150', overflow: 'hidden' }, heroOrb: { position: 'absolute', right: 22, top: 28, width: 94, height: 94, borderRadius: 47, borderWidth: 1, borderColor: '#494174', backgroundColor: '#201E3B', alignItems: 'center', justifyContent: 'center' }, heroTitle: { color: C.text, fontSize: 34, lineHeight: 39, fontWeight: '800', marginTop: 8, marginBottom: 8 },
-  body: { color: C.muted, fontSize: 13, lineHeight: 20 }, muted: { color: C.muted, fontSize: 13 }, caption: { color: C.dim, fontSize: 11, lineHeight: 16 }, link: { color: C.purple, fontWeight: '700', fontSize: 12 },
-  panel: { backgroundColor: C.panel, borderWidth: 1, borderColor: C.border, borderRadius: 18, padding: 16 }, row: { flexDirection: 'row', alignItems: 'center', gap: 8 }, rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, rowWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginVertical: 12 },
-  sectionTitle: { color: C.text, fontSize: 18, fontWeight: '800' }, title: { color: C.text, fontSize: 24, fontWeight: '800', marginVertical: 12 }, count: { color: C.purple, fontWeight: '800', fontSize: 13 },
-  button: { backgroundColor: C.purple, borderRadius: 11, paddingHorizontal: 14, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 }, buttonSecondary: { backgroundColor: '#1B2334', borderColor: '#35405A', borderWidth: 1 }, buttonGhost: { backgroundColor: 'transparent' }, buttonText: { color: C.white, fontSize: 12, fontWeight: '800' }, iconButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
-  storyItem: { alignItems: 'center', width: 62, gap: 5 }, storyRing: { padding: 3, borderRadius: 31, borderWidth: 2, borderColor: C.purple }, addStory: { width: 58, height: 58, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', backgroundColor: '#1B1B35' },
-  avatar: { backgroundColor: '#24213E', borderWidth: 1, borderColor: '#494174', alignItems: 'center', justifyContent: 'center' }, roomRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: '#232C3D' }, roomName: { color: C.text, fontWeight: '700', fontSize: 13 }, empty: { alignItems: 'center', paddingVertical: 26, gap: 8 }, emptyTitle: { color: C.text, fontSize: 13, fontWeight: '700' }, gameBanner: { borderRadius: 18, borderWidth: 1, borderColor: '#3A315F', backgroundColor: '#19182D', padding: 18, flexDirection: 'row', alignItems: 'center' },
-  searchRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.input, borderWidth: 1, borderColor: C.border, borderRadius: 11, paddingHorizontal: 12, gap: 8, minHeight: 46 }, searchInput: { flex: 1, color: C.text, fontSize: 13, paddingVertical: 10 }, input: { backgroundColor: C.input, borderWidth: 1, borderColor: C.border, borderRadius: 10, color: C.text, paddingHorizontal: 12, paddingVertical: 11, fontSize: 13, marginVertical: 6 },
-  authWrap: { justifyContent: 'center', padding: 18 }, authCard: { backgroundColor: C.panel, borderRadius: 24, borderWidth: 1, borderColor: C.border, padding: 22, alignItems: 'center' }, authTitle: { color: C.text, fontSize: 29, fontWeight: '900', textAlign: 'center', marginVertical: 10 }, consentRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', marginBottom: 18 }, checkbox: { width: 20, height: 20, borderRadius: 6, borderWidth: 1, borderColor: C.dim, alignItems: 'center', justifyContent: 'center' }, checkboxOn: { backgroundColor: C.purple, borderColor: C.purple }, errorText: { color: C.danger, fontSize: 12, marginBottom: 12 }, mono: { color: C.purple, fontSize: 12, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', marginVertical: 2 },
-  modalShade: { flex: 1, backgroundColor: '#000A', justifyContent: 'center', padding: 18 }, dialog: { backgroundColor: C.panel, borderWidth: 1, borderColor: C.border, borderRadius: 20, padding: 18, gap: 10 }, dialogScroll: { maxHeight: '92%', width: '100%', flexGrow: 0 }, settingsSheet: { backgroundColor: C.panel, borderWidth: 1, borderColor: C.border, borderRadius: 22, padding: 18, gap: 10, width: '100%' }, divider: { height: 1, backgroundColor: C.border, marginVertical: 8 }, codeText: { color: C.purple, fontSize: 18, fontWeight: '900', letterSpacing: 1.3, lineHeight: 29, marginVertical: 8 },
-  chatHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 8, gap: 5, borderBottomColor: '#1B2334', borderBottomWidth: 1 }, e2ePill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: C.border, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 4 }, messageList: { padding: 14, paddingBottom: 18, flexGrow: 1, justifyContent: 'flex-end' }, bubble: { maxWidth: '86%', padding: 11, borderRadius: 15, marginVertical: 5, borderWidth: 1 }, bubbleIn: { alignSelf: 'flex-start', backgroundColor: '#151D2D', borderColor: '#29344B', borderBottomLeftRadius: 4 }, bubbleOut: { alignSelf: 'flex-end', backgroundColor: '#2B2850', borderColor: '#4A427A', borderBottomRightRadius: 4 }, messageText: { color: C.text, fontSize: 14, lineHeight: 20 }, messageMeta: { color: '#929BB1', fontSize: 9, textAlign: 'right', marginTop: 7 }, deleted: { color: C.muted, fontStyle: 'italic', fontSize: 12 }, messageImage: { width: 210, height: 210, borderRadius: 10, backgroundColor: C.input }, replyQuote: { borderLeftWidth: 2, borderLeftColor: C.purple, paddingLeft: 7, marginBottom: 7 }, reactionText: { fontSize: 15, marginTop: 5 }, locationCard: { flexDirection: 'row', gap: 9, padding: 9, backgroundColor: '#101827', borderRadius: 9, marginTop: 4 }, transcript: { color: C.muted, fontSize: 12, borderLeftWidth: 2, borderLeftColor: C.purple, paddingLeft: 8, marginTop: 7 }, replyBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, borderTopWidth: 1, borderTopColor: C.border }, composerTools: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, borderTopWidth: 1, borderTopColor: '#1B2334', gap: 5 }, composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingVertical: 9, borderTopWidth: 1, borderTopColor: '#1B2334', backgroundColor: '#0E1320' }, composerInput: { flex: 1, maxHeight: 110, minHeight: 42, backgroundColor: C.input, borderRadius: 14, borderWidth: 1, borderColor: C.border, color: C.text, paddingHorizontal: 13, paddingVertical: 10, fontSize: 14 }, sendButton: { width: 42, height: 42, borderRadius: 14, backgroundColor: C.purple, alignItems: 'center', justifyContent: 'center' },
-  fieldLabel: { color: C.muted, fontSize: 11, fontWeight: '700', marginTop: 8 }, chip: { borderWidth: 1, borderColor: C.border, backgroundColor: C.input, borderRadius: 20, paddingVertical: 7, paddingHorizontal: 10 }, postPreview: { width: '100%', height: 190, borderRadius: 12, marginTop: 10 }, postsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9, marginTop: 12 }, postItem: { width: '31%', backgroundColor: C.input, borderRadius: 10, overflow: 'hidden' }, postImage: { width: '100%', aspectRatio: 1 },
-  gameCard: { backgroundColor: C.panel, borderWidth: 1, borderColor: C.border, borderRadius: 22, padding: 20, alignItems: 'center' }, scoreRow: { flexDirection: 'row', justifyContent: 'space-between', width: '100%', marginTop: 25, padding: 13, backgroundColor: C.input, borderRadius: 12 }, scoreNum: { color: C.purple, fontWeight: '900', fontSize: 18 }, gameStatus: { color: C.text, fontSize: 16, fontWeight: '800', marginVertical: 18 }, board: { width: 270, height: 270, flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 20 }, cell: { width: 86, height: 86, backgroundColor: '#1D2435', borderRadius: 13, borderWidth: 1, borderColor: '#343E56', alignItems: 'center', justifyContent: 'center' }, cellText: { fontSize: 39, fontWeight: '900' },
-  storyPreview: { width: '100%', height: 260, borderRadius: 12, backgroundColor: '#000' }, storyShade: { flex: 1, backgroundColor: '#000E', justifyContent: 'center', padding: 14 }, storyViewer: { backgroundColor: C.panel, borderRadius: 20, padding: 14, borderWidth: 1, borderColor: C.border, gap: 12 }, storyMedia: { width: '100%', height: 430, backgroundColor: '#05070C', borderRadius: 12 },
-});
+function ExploreScreen({ profile, setNotice, onOpenProfile, onStartChat }) {
+  const [posts, setPosts] = useState([]);
+  const [offset, setOffset] = useState(0);
+  const [hasMore, setHasMore] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [query, setQuery] = useState('');
+  const [users, setUsers] = useState([]);
+  const [stories, setStories] = useState([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [creatingStory, setCreatingStory] = useState(false);
+  const [activeStory, setActiveStory] = useState(null);
+
+  const loadStories = () => {
+    api('/social/stories/meta')
+      .then(res => setStories(Array.isArray(res) ? res : []))
+      .catch(() => api('/social/stories').then(res => setStories(Array.isArray(res) ? res : [])).catch(() => {}));
+  };
+
+  const loadMore = async (reset = false) => {
+    if (loading || (!reset && !hasMore)) return;
+    setLoading(true);
+    try {
+      const nextOff = reset ? 0 : offset;
+      const res = await api(`/social/explore?offset=${nextOff}&limit=3`);
+      const items = res.items || [];
+      setPosts(prev => {
+        const next = reset ? items : [...prev, ...items];
+        const seen = new Set();
+        return next.filter(p => !p._id || (seen.has(p._id) ? false : seen.add(p._id)));
+      });
+      setOffset(res.nextOffset ?? nextOff + items.length);
+      setHasMore(!!res.hasMore);
+    } catch (e) { setNotice(e.message); }
+    finally { setLoading(false); }
+  };
+
+  useEffect(() => { loadMore(true); loadStories(); }, []);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) { setUsers([]); return; }
+    const t = setTimeout(() => {
+      api(`/profile/search?q=${encodeURIComponent(q)}`).then(setUsers).catch(() => {});
+    }, 250);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  return <View style={styles.screenPad}>
+    <Text style={styles.screenTitle}>Explore</Text>
+    <StoriesBar stories={stories} profile={profile} onAddStory={() => setCreatingStory(true)} onOpenStory={setActiveStory}/>
+    <StoryCreatorModal visible={creatingStory} onClose={() => setCreatingStory(false)} onPublished={() => { setCreatingStory(false); loadStories(); }} setNotice={setNotice}/>
+    <StoryViewerModal story={activeStory} onClose={() => setActiveStory(null)} setNotice={setNotice}/>
+    <View style={styles.searchRow}>
+      <Ionicons name="search" size={18} color={C.dim}/>
+      <TextInput value={query} onChangeText={setQuery} placeholder="Search users by @username or name…" placeholderTextColor={C.dim} style={styles.searchInput}/>
+      {query ? <Pressable onPress={() => setQuery('')}><Ionicons name="close-circle" size={18} color={C.dim}/></Pressable> : null}
+    </View>
+    {users.length ? <View style={[styles.card, { marginBottom: 12 }]}>
+      <Text style={styles.eyebrow}>USERS</Text>
+      {users.map(u => <View key={u.uid} style={styles.roomRow}>
+        <Pressable onPress={() => { setQuery(''); setUsers([]); onOpenProfile(u.uid); }} style={[styles.row, { flex: 1 }]}>
+          <Avatar uri={u.photoURL} name={u.displayName || u.username} size={36}/>
+          <View style={{ flex: 1 }}><Text style={styles.roomName}>{u.displayName || u.username}</Text><Text style={styles.caption}>@{u.username}</Text></View>
+        </Pressable>
+        <Button title="Chat" small onPress={() => { setQuery(''); setUsers([]); onStartChat(u.uid); }}/>
+      </View>)}
+    </View> : null}
+    <FlatList
+      data={posts}
+      keyExtractor={(item, i) => `${item._id || 'post'}-${i}`}
+      onEndReached={() => loadMore(false)}
+      onEndReachedThreshold={0.4}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await Promise.all([loadMore(true), loadStories()]); setRefreshing(false); }} tintColor={C.purple} colors={[C.purple]}/>}
+      ListEmptyComponent={!loading ? <Text style={styles.caption}>No posts yet. Share one from your Profile!</Text> : null}
+      ListFooterComponent={loading ? <ActivityIndicator color={C.purple} style={{ marginVertical: 16 }}/> : null}
+      renderItem={({ item }) => <View style={[styles.card, { marginBottom: 14 }]}>
+        <Pressable onPress={() => item.author?.uid && onOpenProfile(item.author.uid)} style={[styles.row, { marginBottom: 10 }]}>
+          <Avatar uri={item.author?.photoURL} name={item.author?.displayName || item.author?.username} size={34}/>
+          <View><Text style={styles.roomName}>{item.author?.displayName || 'User'}</Text><Text style={styles.caption}>@{item.author?.username || 'user'}</Text></View>
+        </Pressable>
+        {item.imageUrl ? <Image source={{ uri: item.imageUrl }} style={{ width: '100%', height: 240, borderRadius: 14, backgroundColor: C.card }} resizeMode="cover"/> : null}
+        {item.caption ? <Text style={[styles.body, { marginTop: 10 }]}>{item.caption}</Text> : null}
+      </View>}
+    />
+  </View>;
+}
+
+function UserProfileModal({ uid, onClose, onStartChat, setNotice }) {
+  const [user, setUser] = useState(null);
+  const [posts, setPosts] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!uid) { setUser(null); setPosts([]); return; }
+    setLoading(true);
+    Promise.all([api(`/profile/${encodeURIComponent(uid)}`), api(`/social/posts?uid=${encodeURIComponent(uid)}`)])
+      .then(([u, p]) => { setUser(u); setPosts(Array.isArray(p) ? p : []); })
+      .catch(e => setNotice(e.message))
+      .finally(() => setLoading(false));
+  }, [uid]);
+
+  return <Modal visible={!!uid} transparent animationType="slide" onRequestClose={onClose}>
+    <View style={styles.modalShade}>
+      <ScrollView style={styles.dialogScroll} contentContainerStyle={styles.dialog}>
+        <View style={styles.rowBetween}><Text style={styles.sectionTitle}>Profile</Text><IconButton name="close" onPress={onClose}/></View>
+        {loading ? <ActivityIndicator color={C.purple} style={{ marginVertical: 24 }}/> : user ? <>
+          <View style={[styles.row, { marginBottom: 14 }]}>
+            <Avatar uri={user.photoURL} name={user.displayName || user.username} size={64}/>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.roomName}>{user.displayName || user.username}</Text>
+              <Text style={styles.caption}>@{user.username}</Text>
+              <Text style={[styles.caption, { marginTop: 4 }]}>{posts.length} posts</Text>
+            </View>
+          </View>
+          {user.bio ? <Text style={[styles.body, { marginBottom: 12 }]}>{user.bio}</Text> : null}
+          {!user.isOwnProfile ? <View style={[styles.row, { gap: 8, marginBottom: 14 }]}><View style={{ flex: 1 }}><Button title={user._following ? 'Following' : 'Follow'} variant={user._following ? 'secondary' : 'primary'} small onPress={async () => { try { const r = await api(`/profile/${encodeURIComponent(uid)}/follow`, { method: 'POST' }); setUser(u => ({ ...u, _following: r.following })); } catch (e) { setNotice(e.message); } }}/></View><View style={{ flex: 1 }}><Button title="Message" icon="chatbubble-ellipses" variant="secondary" small onPress={() => onStartChat(uid)}/></View></View> : null}
+          <Text style={styles.eyebrow}>POSTS</Text>
+          {posts.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {posts.map(p => <Image key={p._id} source={{ uri: p.imageUrl }} style={{ width: '31%', aspectRatio: 1, borderRadius: 10, backgroundColor: C.card }}/>)}
+          </View> : <Text style={styles.caption}>No posts yet.</Text>}
+        </> : null}
+      </ScrollView>
+    </View>
+  </Modal>;
+}
+

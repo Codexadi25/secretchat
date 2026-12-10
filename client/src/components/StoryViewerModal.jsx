@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Eye, Music, Volume2, X } from "lucide-react";
+import { Eye, Music, Trash2, Volume2, X } from "lucide-react";
 import { api } from "../api";
+import { auth } from "../firebase";
 
 export default function StoryViewerModal({ story, onClose, onUpdated }) {
   const [views, setViews] = useState(story.views || []);
@@ -22,7 +23,12 @@ export default function StoryViewerModal({ story, onClose, onUpdated }) {
       .catch(() => setAutoplayBlocked(true));
   };
 
+  const [fullStory, setFullStory] = useState(story);
   useEffect(() => {
+    setFullStory(story);
+    if (!story?.mediaUrl && story?._id) {
+      api(`/social/stories/${story._id}`).then(setFullStory).catch(() => {});
+    }
     api(`/social/stories/${story._id}/view`, { method: "POST" })
       .then((res) => {
         if (res.views) setViews(res.views);
@@ -97,6 +103,23 @@ export default function StoryViewerModal({ story, onClose, onUpdated }) {
                 <Volume2 size={13} style={{ marginRight: "4px", verticalAlign: "middle" }} /> Play Song
               </button>
             )}
+            {fullStory?.uid === auth?.currentUser?.uid && (
+              <button
+                type="button"
+                className="tool"
+                title="Delete story"
+                onClick={async () => {
+                  if (!window.confirm("Delete this story?")) return;
+                  try {
+                    await api(`/social/stories/${fullStory._id}`, { method: "DELETE" });
+                    onUpdated?.();
+                    onClose();
+                  } catch {}
+                }}
+              >
+                <Trash2 size={17} />
+              </button>
+            )}
             <button type="button" className="tool" onClick={onClose}><X size={18} /></button>
           </div>
         </div>
@@ -104,10 +127,10 @@ export default function StoryViewerModal({ story, onClose, onUpdated }) {
 
       {/* Full-Screen Media */}
       <div style={{ flex: 1, minHeight: 0, display: "grid", placeItems: "center", position: "relative" }}>
-        {story.mediaType === "video" ? (
-          <video src={story.mediaUrl} autoPlay loop playsInline style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+        {(fullStory?.mediaType || story.mediaType) === "video" ? (
+          <video src={fullStory?.mediaUrl || story.mediaUrl} autoPlay loop playsInline style={{ width: "100%", height: "100%", objectFit: "contain" }} />
         ) : (
-          <img src={story.mediaUrl} alt="Story" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+          <img src={fullStory?.mediaUrl || story.mediaUrl} alt="Story" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
         )}
         {story.musicPreviewUrl && (
           <audio

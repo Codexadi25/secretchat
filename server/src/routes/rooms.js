@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { randomBytes, randomUUID } from "node:crypto";
 import Room from "../models/Room.js";
+import User from "../models/User.js";
 import EncryptedMessage from "../models/EncryptedMessage.js";
 
 const router = Router();
@@ -33,16 +34,28 @@ function isValidHandle(handle) {
 router.get("/", async (req, res, next) => {
   try {
     const rooms = await Room.find({ members: req.user.uid }).sort({ createdAt: -1 });
+    const otherUids = [...new Set(
+      rooms.flatMap(r => (r.members || []).filter(m => m !== req.user.uid))
+    )];
+    const peers = otherUids.length
+      ? await User.find({ uid: { $in: otherUids } }).select("uid username displayName photoURL").lean()
+      : [];
+    const peerMap = new Map(peers.map(p => [p.uid, p]));
+
     const withCounts = await Promise.all(
-      rooms.map(async r => ({
-        roomId: r.roomId,
-        handle: r.handle,
-        members: r.members,
-        createdBy: r.createdBy,
-        code: r.securityCode,
-        messageCount: await EncryptedMessage.countDocuments({ roomId: r.roomId }),
-        createdAt: r.createdAt
-      }))
+      rooms.map(async r => {
+        const otherUid = (r.members || []).length === 2 ? r.members.find(m => m !== req.user.uid) : null;
+        return {
+          roomId: r.roomId,
+          handle: r.handle,
+          members: r.members,
+          createdBy: r.createdBy,
+          code: r.securityCode,
+          peer: otherUid ? peerMap.get(otherUid) || null : null,
+          messageCount: await EncryptedMessage.countDocuments({ roomId: r.roomId }),
+          createdAt: r.createdAt
+        };
+      })
     );
     res.json(withCounts);
   } catch (e) { next(e); }
@@ -51,6 +64,9 @@ router.get("/", async (req, res, next) => {
 router.post("/", async (req, res, next) => {
   try {
     const recipientUid = String(req.body?.recipientUid || "").trim();
+    const peer = recipientUid && recipientUid !== req.user.uid
+      ? await User.findOne({ uid: recipientUid }).select("uid username displayName photoURL").lean()
+      : null;
     if (recipientUid && recipientUid !== req.user.uid) {
       const existingDirect = await Room.findOne({
         members: { $all: [req.user.uid, recipientUid], $size: 2 }
@@ -61,7 +77,8 @@ router.post("/", async (req, res, next) => {
           handle: existingDirect.handle,
           members: existingDirect.members,
           createdBy: existingDirect.createdBy,
-          code: existingDirect.securityCode
+          code: existingDirect.securityCode,
+          peer
         });
       }
     }
@@ -104,12 +121,16 @@ router.post("/join", async (req, res, next) => {
     }
     if (room.members.includes(req.user.uid)) {
       if (room.isModified()) await room.save();
-      return res.json({ roomId: room.roomId, handle: room.handle, members: room.members, createdBy: room.createdBy, code: room.securityCode });
+      const otherUid = room.members.length === 2 ? room.members.find(m => m !== req.user.uid) : null;
+      const peer = otherUid ? await User.findOne({ uid: otherUid }).select("uid username displayName photoURL").lean() : null;
+      return res.json({ roomId: room.roomId, handle: room.handle, members: room.members, createdBy: room.createdBy, code: room.securityCode, peer });
     }
     if (room.members.length >= 2) return res.status(409).json({ error: "This room already has two members" });
     room.members.push(req.user.uid);
     await room.save();
-    res.json({ roomId: room.roomId, handle: room.handle, members: room.members, createdBy: room.createdBy, code: room.securityCode });
+    const otherUid = room.members.length === 2 ? room.members.find(m => m !== req.user.uid) : null;
+    const peer = otherUid ? await User.findOne({ uid: otherUid }).select("uid username displayName photoURL").lean() : null;
+    res.json({ roomId: room.roomId, handle: room.handle, members: room.members, createdBy: room.createdBy, code: room.securityCode, peer });
   } catch (e) { next(e); }
 });
 

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { randomBytes } from "node:crypto";
 import User from "../models/User.js";
+import { searchUsers } from "../algorithms/vectorSearch.js";
 
 const router = Router();
 
@@ -31,7 +32,7 @@ router.get("/me", async (req, res, next) => {
 router.put("/me", async (req, res, next) => {
   try {
     const displayName = String(req.body.displayName || "").trim().slice(0, 32);
-    const photoURL = String(req.body.photoURL || "").trim().slice(0, 1000);
+    const photoURL = String(req.body.photoURL || "").trim().slice(0, 500_000);
     const username = normalizeUsername(req.body.username);
     if (!displayName) return res.status(400).json({ error: "Display name is required" });
 
@@ -65,17 +66,59 @@ router.put("/me", async (req, res, next) => {
 
 router.get("/search", async (req, res, next) => {
   try {
-    const q = String(req.query.q || "").trim().replace(/^@+/, "");
-    if (!q) return res.json([]);
-    const regex = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-    const users = await User.find({
-      uid: { $ne: req.user.uid },
-      $or: [{ username: regex }, { displayName: regex }]
-    })
-      .select("uid username displayName photoURL")
-      .limit(10)
-      .lean();
+    const users = await searchUsers(User, req.query.q, req.user.uid, 10);
     res.json(users);
+  } catch (e) { next(e); }
+});
+
+router.get("/:uid", async (req, res, next) => {
+  try {
+    const uid = String(req.params.uid || "").trim();
+    const user = await User.findOne({ uid })
+      .select("uid username displayName photoURL bio interests createdAt")
+      .lean();
+    if (!user) return res.status(404).json({ error: "User not found" });
+    res.json({ ...user, isOwnProfile: uid === req.user.uid });
+  } catch (e) { next(e); }
+});
+
+router.put("/:uid", (req, res) => {
+  if (req.params.uid !== req.user.uid) {
+    return res.status(403).json({ error: "Forbidden: you can only manage your own profile." });
+  }
+  return res.status(400).json({ error: "Use PUT /api/profile/me to update your profile." });
+});
+
+router.delete("/:uid", (req, res) => {
+  if (req.params.uid !== req.user.uid) {
+    return res.status(403).json({ error: "Forbidden: you cannot modify another user's account." });
+  }
+  return res.status(403).json({ error: "Account deletion is not enabled." });
+});
+
+router.post("/:uid/follow", async (req, res, next) => {
+  try {
+    const targetUid = String(req.params.uid || "").trim();
+    if (!targetUid || targetUid === req.user.uid) {
+      return res.status(400).json({ error: "Invalid target user." });
+    }
+    const [me, target] = await Promise.all([
+      User.findOne({ uid: req.user.uid }),
+      User.findOne({ uid: targetUid })
+    ]);
+    if (!me || !target) return res.status(404).json({ error: "User not found." });
+
+    const following = Array.isArray(me.following) ? me.following : [];
+    const isFollowing = following.includes(targetUid);
+    if (isFollowing) {
+      me.following = following.filter(id => id !== targetUid);
+      target.followers = (target.followers || []).filter(id => id !== req.user.uid);
+    } else {
+      me.following = [...following, targetUid];
+      target.followers = [...new Set([...(target.followers || []), req.user.uid])];
+    }
+    await Promise.all([me.save(), target.save()]);
+    res.json({ following: !isFollowing, followersCount: target.followers.length });
   } catch (e) { next(e); }
 });
 

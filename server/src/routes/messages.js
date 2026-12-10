@@ -45,10 +45,19 @@ router.post("/deliver", async (req, res, next) => {
       createdAt: createdAt || new Date().toISOString()
     });
     const snap = await recentRef.orderByKey().once("value");
-    const keys = Object.keys(snap.val() || {});
-    if (keys.length > 3) {
-      const toRemove = keys.slice(0, keys.length - 3);
-      await Promise.all(toRemove.map(k => recentRef.child(k).remove()));
+    const val = snap.val() || {};
+    const keys = Object.keys(val);
+    if (keys.length > 15) {
+      const toArchiveKeys = keys.slice(0, 15);
+      const docs = toArchiveKeys.map(k => ({
+        roomId,
+        senderId: val[k].senderId,
+        recipientId: val[k].recipientId,
+        envelope: val[k].envelope,
+        createdAt: val[k].createdAt ? new Date(val[k].createdAt) : new Date()
+      }));
+      await EncryptedMessage.insertMany(docs, { ordered: false });
+      await Promise.all(toArchiveKeys.map(k => recentRef.child(k).remove()));
     }
     res.status(201).json({ deliveryId: delivery.key });
   } catch (e) { next(e); }

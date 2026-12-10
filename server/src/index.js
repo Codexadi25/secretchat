@@ -1,5 +1,7 @@
 import "dotenv/config";
 import express from "express";
+import dns from "node:dns";
+dns.setServers(["8.8.8.8", "1.1.1.1"]);
 import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";

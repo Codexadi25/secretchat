@@ -1,0 +1,291 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Camera, Grid, PlusSquare, Upload, X } from "lucide-react";
+import { api } from "../api";
+
+export default function ProfileTab({ profile, setProfile, setNotice }) {
+  const [posts, setPosts] = useState([]);
+  const [editOpen, setEditOpen] = useState(false);
+  const [postOpen, setPostOpen] = useState(false);
+
+  // Edit profile state
+  const [username, setUsername] = useState(profile?.username || "");
+  const [displayName, setDisplayName] = useState(profile?.displayName || "");
+  const [bio, setBio] = useState(profile?.bio || "");
+  const [photoURL, setPhotoURL] = useState(profile?.photoURL || "");
+  const [saving, setSaving] = useState(false);
+
+  // Cropper state
+  const [cropSrc, setCropSrc] = useState("");
+  const [zoom, setZoom] = useState(1);
+  const imgRef = useRef(null);
+
+  // New post state
+  const [postImage, setPostImage] = useState("");
+  const [postCaption, setPostCaption] = useState("");
+  const [publishing, setPublishing] = useState(false);
+
+  const loadPosts = () => {
+    api("/social/posts")
+      .then((res) => setPosts(Array.isArray(res) ? res : []))
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadPosts();
+  }, []);
+
+  useEffect(() => {
+    setUsername(profile?.username || "");
+    setDisplayName(profile?.displayName || "");
+    setBio(profile?.bio || "");
+    setPhotoURL(profile?.photoURL || "");
+  }, [profile]);
+
+  const onSelectAvatar = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setCropSrc(String(reader.result || ""));
+      setZoom(1);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const applyCrop = () => {
+    const img = imgRef.current;
+    if (!img) return;
+    const size = 400;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    const minSide = Math.min(img.naturalWidth, img.naturalHeight);
+    const cropSide = minSide / zoom;
+    const sx = (img.naturalWidth - cropSide) / 2;
+    const sy = (img.naturalHeight - cropSide) / 2;
+    ctx.drawImage(img, sx, sy, cropSide, cropSide, 0, 0, size, size);
+    setPhotoURL(canvas.toDataURL("image/jpeg", 0.82));
+    setCropSrc("");
+  };
+
+  const saveProfile = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const updated = await api("/profile/me", {
+        method: "PUT",
+        body: JSON.stringify({ username, displayName, bio, photoURL }),
+      });
+      setProfile(updated);
+      setEditOpen(false);
+    } catch (err) {
+      setNotice(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const onSelectPostImage = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setPostImage(String(reader.result || ""));
+    reader.readAsDataURL(file);
+  };
+
+  const publishPost = async (e) => {
+    e.preventDefault();
+    if (!postImage) return;
+    setPublishing(true);
+    try {
+      await api("/social/posts", {
+        method: "POST",
+        body: JSON.stringify({ imageUrl: postImage, caption: postCaption }),
+      });
+      setPostImage("");
+      setPostCaption("");
+      setPostOpen(false);
+      loadPosts();
+    } catch (err) {
+      setNotice(err.message);
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const avatarSrc =
+    profile?.photoURL || "https://api.dicebear.com/9.x/bottts/svg?seed=secret";
+
+  return (
+    <div style={{ maxWidth: 780, margin: "0 auto", padding: "20px 16px" }}>
+      {/* Header */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 22 }}>
+        <h2 style={{ margin: 0, fontSize: 20 }}>@{profile?.username || "username"}</h2>
+        <div style={{ display: "flex", gap: 10 }}>
+          <button className="btn secondary" onClick={() => setPostOpen(true)}>
+            <PlusSquare size={16} /> New post
+          </button>
+          <button className="btn" onClick={() => setEditOpen(true)}>
+            Edit profile
+          </button>
+        </div>
+      </div>
+
+      {/* Avatar + Stats */}
+      <div style={{ display: "flex", alignItems: "center", gap: 32, marginBottom: 18 }}>
+        <img
+          src={avatarSrc}
+          alt={profile?.displayName || "Profile"}
+          style={{
+            width: 96,
+            height: 96,
+            borderRadius: "50%",
+            objectFit: "cover",
+            border: "2px solid var(--accent, #8b7bff)",
+          }}
+        />
+        <div style={{ display: "flex", gap: 36, textAlign: "center" }}>
+          <div>
+            <b style={{ display: "block", fontSize: 18 }}>{posts.length}</b>
+            <small style={{ opacity: 0.7 }}>Posts</small>
+          </div>
+          <div>
+            <b style={{ display: "block", fontSize: 18 }}>{profile?.followers?.length || 0}</b>
+            <small style={{ opacity: 0.7 }}>Followers</small>
+          </div>
+          <div>
+            <b style={{ display: "block", fontSize: 18 }}>{profile?.following?.length || 0}</b>
+            <small style={{ opacity: 0.7 }}>Following</small>
+          </div>
+        </div>
+      </div>
+
+      {/* Bio */}
+      <div style={{ marginBottom: 24 }}>
+        <b style={{ display: "block", fontSize: 15 }}>{profile?.displayName || "Your nickname"}</b>
+        <p style={{ margin: "4px 0 0", opacity: 0.75, fontSize: 13 }}>
+          {profile?.bio || "Private encrypted profile"}
+        </p>
+      </div>
+
+      {/* Posts Grid */}
+      <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: 14 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 14, opacity: 0.8, fontSize: 12, letterSpacing: 1 }}>
+          <Grid size={14} /> POSTS
+        </div>
+        {posts.length ? (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+            {posts.map((p) => (
+              <div key={p._id} style={{ position: "relative" }}>
+                <img
+                  src={p.imageUrl}
+                  alt={p.caption || "Post"}
+                  style={{ width: "100%", aspectRatio: "1 / 1", objectFit: "cover", borderRadius: 6 }}
+                />
+                <button
+                  type="button"
+                  title="Delete post"
+                  onClick={async () => {
+                    if (!window.confirm("Delete this post?")) return;
+                    try {
+                      await api(`/social/posts/${p._id}`, { method: "DELETE" });
+                      loadPosts();
+                    } catch (err) {
+                      setNotice?.(err.message);
+                    }
+                  }}
+                  style={{ position: "absolute", top: 6, right: 6, background: "rgba(0,0,0,0.65)", color: "#fff", border: "none", borderRadius: 6, padding: "4px 6px", cursor: "pointer" }}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p style={{ opacity: 0.6, fontSize: 13 }}>No posts yet. Click New post to share your first photo.</p>
+        )}
+      </div>
+
+      {/* Edit Profile Modal */}
+      {editOpen && (
+        <div className="modal-backdrop" onClick={() => setEditOpen(false)}>
+          <form className="modal-card" onClick={(e) => e.stopPropagation()} onSubmit={saveProfile} style={{ maxWidth: 440, width: "100%" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+              <h3 style={{ margin: 0 }}>Edit profile</h3>
+              <button type="button" className="icon-btn" onClick={() => setEditOpen(false)}><X size={18} /></button>
+            </div>
+
+            {cropSrc ? (
+              <div style={{ textAlign: "center", marginBottom: 14 }}>
+                <div style={{ width: 220, height: 220, margin: "0 auto 10px", overflow: "hidden", borderRadius: "50%", border: "2px solid #8b7bff" }}>
+                  <img
+                    ref={imgRef}
+                    src={cropSrc}
+                    alt="Crop preview"
+                    style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${zoom})` }}
+                  />
+                </div>
+                <label style={{ display: "block", fontSize: 12, marginBottom: 8 }}>
+                  Zoom: {zoom.toFixed(1)}x
+                  <input type="range" min="1" max="3" step="0.1" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} style={{ width: "100%" }} />
+                </label>
+                <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+                  <button type="button" className="btn secondary" onClick={() => setCropSrc("")}>Cancel</button>
+                  <button type="button" className="btn" onClick={applyCrop}>Apply crop</button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 14 }}>
+                <img src={photoURL || avatarSrc} alt="Avatar" style={{ width: 58, height: 58, borderRadius: "50%", objectFit: "cover" }} />
+                <label className="btn secondary" style={{ cursor: "pointer" }}>
+                  <Camera size={15} /> Upload & crop photo
+                  <input type="file" accept="image/*" hidden onChange={onSelectAvatar} />
+                </label>
+                {photoURL && (
+                  <button type="button" className="btn secondary" onClick={() => setPhotoURL("")}>Remove</button>
+                )}
+              </div>
+            )}
+
+            <label style={{ display: "block", fontSize: 12, marginBottom: 4 }}>Username</label>
+            <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="your_username" style={{ width: "100%", marginBottom: 10 }} />
+
+            <label style={{ display: "block", fontSize: 12, marginBottom: 4 }}>Display name</label>
+            <input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={32} style={{ width: "100%", marginBottom: 10 }} />
+
+            <label style={{ display: "block", fontSize: 12, marginBottom: 4 }}>Bio</label>
+            <textarea className="input" value={bio} onChange={(e) => setBio(e.target.value)} rows={2} maxLength={160} style={{ width: "100%", marginBottom: 14 }} />
+
+            <button type="submit" className="btn" disabled={saving} style={{ width: "100%" }}>
+              {saving ? "Saving..." : "Save profile"}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* New Post Modal */}
+      {postOpen && (
+        <div className="modal-backdrop" onClick={() => setPostOpen(false)}>
+          <form className="modal-card" onClick={(e) => e.stopPropagation()} onSubmit={publishPost} style={{ maxWidth: 420, width: "100%" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+              <h3 style={{ margin: 0 }}>New post</h3>
+              <button type="button" className="icon-btn" onClick={() => setPostOpen(false)}><X size={18} /></button>
+            </div>
+            <label className="btn secondary" style={{ cursor: "pointer", marginBottom: 12, display: "inline-flex" }}>
+              <Upload size={15} /> Choose image
+              <input type="file" accept="image/*" hidden onChange={onSelectPostImage} />
+            </label>
+            {postImage && (
+              <img src={postImage} alt="Preview" style={{ width: "100%", maxHeight: 240, objectFit: "cover", borderRadius: 10, marginBottom: 10 }} />
+            )}
+            <input className="input" value={postCaption} onChange={(e) => setPostCaption(e.target.value)} placeholder="Write a caption..." style={{ width: "100%", marginBottom: 12 }} />
+            <button type="submit" className="btn" disabled={!postImage || publishing} style={{ width: "100%" }}>
+              {publishing ? "Publishing..." : "Publish post"}
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

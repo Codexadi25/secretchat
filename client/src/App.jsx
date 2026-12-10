@@ -6,6 +6,8 @@ import { MessageCircle, Gamepad2, Settings, LogOut, Plus, Send, LockKeyhole, Cam
 const EmojiPicker = lazy(() => import("emoji-picker-react"));
 import { auth, rtdb } from "./firebase";
 import { api } from "./api";
+import ProfileTab from "./components/ProfileTab";
+import UserProfileModal from "./components/UserProfileModal";
 import { decryptMessage, encryptMessage } from "./crypto";
 import AuthScreen from "./components/AuthScreen";
 import PermissionGate from "./components/PermissionGate";
@@ -19,6 +21,7 @@ export default function App() {
   const dispatch = useDispatch();
   const user = useSelector((s) => s.auth.user);
   const [profile, setProfile] = useState(null);
+  const [viewingUid, setViewingUid] = useState(null);
   const [rooms, setRooms] = useState([]);
   const [activeRoom, setActiveRoom] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -256,7 +259,8 @@ export default function App() {
       {tab === "home" && <Home rooms={rooms} profile={profile} onCreate={createRoom} onJoin={joinRoom} onOpen={openRoom} onGame={() => setTab("game")} setNotice={setNotice}/>}
       {tab === "chat" && <ChatPanel room={activeRoom} peerStatus={peerStatus} reactions={reactions} deletes={deletes} profile={profile} setActiveRoom={setActiveRoom} refreshRooms={refreshRooms} messages={messages} setMessages={setMessages} user={user} rooms={rooms} onOpen={openRoom} onCreate={createRoom} onJoin={joinRoom} onBack={() => setTab("home")} setNotice={setNotice}/>}
       {tab === "game" && <TicTacToe/>}
-      {tab === "profile" && <Profile profile={profile} setProfile={setProfile} setNotice={setNotice}/>}
+      {tab === "profile" && <ProfileTab profile={profile} setProfile={setProfile} setNotice={setNotice}/>}
+      <UserProfileModal uid={viewingUid} onClose={() => setViewingUid(null)} setNotice={setNotice}/>
     </main>
   </div>;
 }
