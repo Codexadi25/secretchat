@@ -15,7 +15,7 @@ import socialRoutes from "./routes/social.js";
 
 const app = express();
 app.use(helmet());
-const allowedOrigins = new Set(process.env.CLIENT_ORIGIN );
+const allowedOrigins = new Set(process.env.CLIENT_ORIGIN);
 const corsOptions = {
   origin: (origin, cb) => cb(null, !origin || allowedOrigins.has(origin)),
   credentials: true,
