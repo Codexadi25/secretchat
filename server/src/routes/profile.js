@@ -13,7 +13,7 @@ function normalizeUsername(raw) {
 
 router.get("/me", async (req, res, next) => {
   try {
-    let user = await User.findOne({ uid: req.user.uid }).select("uid username displayName photoURL createdAt");
+    let user = await User.findOne({ uid: req.user.uid }).select("uid username displayName photoURL bio followers following createdAt");
     if (!user) {
       const defaultUsername = `user_${randomBytes(3).toString("hex")}`;
       user = await User.create({ uid: req.user.uid, username: defaultUsername, displayName: "Doraemon" });
@@ -26,6 +26,9 @@ router.get("/me", async (req, res, next) => {
       username: user.username,
       displayName: user.displayName,
       photoURL: user.photoURL,
+      bio: user.bio || "",
+      followers: user.followers || [],
+      following: user.following || [],
       createdAt: user.createdAt
     });
   } catch (e) { next(e); }
@@ -96,11 +99,18 @@ router.get("/search", async (req, res, next) => {
 router.get("/:uid", async (req, res, next) => {
   try {
     const uid = String(req.params.uid || "").trim();
-    const user = await User.findOne({ uid })
-      .select("uid username displayName photoURL bio interests createdAt")
-      .lean();
+    const [user, me] = await Promise.all([
+      User.findOne({ uid }).select("uid username displayName photoURL bio interests followers following createdAt").lean(),
+      User.findOne({ uid: req.user.uid }).select("following").lean()
+    ]);
     if (!user) return res.status(404).json({ error: "User not found" });
-    res.json({ ...user, isOwnProfile: uid === req.user.uid });
+    res.json({
+      ...user,
+      followers: user.followers || [],
+      following: user.following || [],
+      _following: (me?.following || []).includes(uid),
+      isOwnProfile: uid === req.user.uid
+    });
   } catch (e) { next(e); }
 });
 
