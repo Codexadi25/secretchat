@@ -8,6 +8,15 @@ export default function ProfileTab({ profile, setProfile, setNotice }) {
   const [posts, setPosts] = useState([]);
   const [editOpen, setEditOpen] = useState(false);
   const [postOpen, setPostOpen] = useState(false);
+  const [followList, setFollowList] = useState(null); // { title, users }
+
+  const openFollowList = async (type) => {
+    if (!profile?.uid) return;
+    try {
+      const users = await api(`/profile/${encodeURIComponent(profile.uid)}/${type}`);
+      setFollowList({ title: type === "followers" ? "Followers" : "Following", users: Array.isArray(users) ? users : [] });
+    } catch (err) { setNotice?.(err.message); }
+  };
 
   // Edit profile state
   const [username, setUsername] = useState(profile?.username || "");
@@ -177,11 +186,11 @@ export default function ProfileTab({ profile, setProfile, setNotice }) {
             <b style={{ display: "block", fontSize: 17 }}>{posts.length}</b>
             <small style={{ color: "#99A3BA", fontSize: 12 }}>posts</small>
           </div>
-          <div>
+          <div onClick={() => openFollowList("followers")} style={{ cursor: "pointer" }}>
             <b style={{ display: "block", fontSize: 17 }}>{profile?.followers?.length || 0}</b>
             <small style={{ color: "#99A3BA", fontSize: 12 }}>followers</small>
           </div>
-          <div>
+          <div onClick={() => openFollowList("following")} style={{ cursor: "pointer" }}>
             <b style={{ display: "block", fontSize: 17 }}>{profile?.following?.length || 0}</b>
             <small style={{ color: "#99A3BA", fontSize: 12 }}>following</small>
           </div>
@@ -409,6 +418,25 @@ export default function ProfileTab({ profile, setProfile, setNotice }) {
             }} style={{ width: "100%", marginTop: 10, background: "linear-gradient(135deg, #a294ff, #7663e9)", color: "#fff", border: "none", borderRadius: 10, padding: "11px 16px", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
               {savingPost ? "Saving..." : "Save changes"}
             </button>
+          </div>
+        </div>
+      )}
+      {followList && (
+        <div onClick={() => setFollowList(null)} style={{ position: "fixed", inset: 0, zIndex: 95, background: "rgba(0,0,0,0.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ maxWidth: 380, width: "100%", background: "#121622", border: "1px solid #273044", borderRadius: 18, padding: 18, maxHeight: "75vh", overflowY: "auto" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+              <h3 style={{ margin: 0, fontSize: 16 }}>{followList.title}</h3>
+              <button type="button" className="icon-btn" onClick={() => setFollowList(null)}><X size={18} /></button>
+            </div>
+            {followList.users.length ? followList.users.map((u) => (
+              <div key={u.uid} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+                <img src={u.photoURL || "https://api.dicebear.com/9.x/bottts/svg?seed=secret"} alt={u.username} style={{ width: 36, height: 36, borderRadius: "50%", objectFit: "cover" }} />
+                <div>
+                  <b style={{ display: "block", fontSize: 13 }}>{u.displayName || u.username}</b>
+                  <small style={{ color: "#99A3BA", fontSize: 12 }}>@{u.username}</small>
+                </div>
+              </div>
+            )) : <p style={{ color: "#64708A", fontSize: 13 }}>No users yet.</p>}
           </div>
         </div>
       )}

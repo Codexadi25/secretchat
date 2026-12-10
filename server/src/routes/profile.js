@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { randomBytes } from "node:crypto";
 import User from "../models/User.js";
+import Follow from "../models/Follow.js";
 import { rtdbAdmin } from "../config/firebaseAdmin.js";
 import { searchUsers } from "../algorithms/vectorSearch.js";
 import { buildConnectionGraph, suggestConnections } from "../algorithms/connectionGraph.js";
@@ -130,23 +131,23 @@ router.delete("/:uid", (req, res) => {
 
 router.get("/:uid/followers", async (req, res, next) => {
   try {
-    const user = await User.findOne({ uid: req.params.uid }).select("followers").lean();
+    const user = await User.findOne({ uid: req.params.uid }).select("_id").lean();
     if (!user) return res.status(404).json({ error: "User not found." });
-    const list = (user.followers || []).length
-      ? await User.find({ uid: { $in: user.followers } }).select("uid username displayName photoURL").lean()
-      : [];
-    res.json(list);
+    const rows = await Follow.find({ following: user._id, status: "accepted" })
+      .populate("follower", "uid username displayName photoURL")
+      .lean();
+    res.json(rows.map((r) => r.follower).filter(Boolean));
   } catch (e) { next(e); }
 });
 
 router.get("/:uid/following", async (req, res, next) => {
   try {
-    const user = await User.findOne({ uid: req.params.uid }).select("following").lean();
+    const user = await User.findOne({ uid: req.params.uid }).select("_id").lean();
     if (!user) return res.status(404).json({ error: "User not found." });
-    const list = (user.following || []).length
-      ? await User.find({ uid: { $in: user.following } }).select("uid username displayName photoURL").lean()
-      : [];
-    res.json(list);
+    const rows = await Follow.find({ follower: user._id, status: "accepted" })
+      .populate("following", "uid username displayName photoURL")
+      .lean();
+    res.json(rows.map((r) => r.following).filter(Boolean));
   } catch (e) { next(e); }
 });
 
@@ -162,17 +163,18 @@ router.post("/:uid/follow", async (req, res, next) => {
     ]);
     if (!me || !target) return res.status(404).json({ error: "User not found." });
 
-    const following = Array.isArray(me.following) ? me.following : [];
-    const isFollowing = following.includes(targetUid);
-    if (isFollowing) {
-      me.following = following.filter(id => id !== targetUid);
+    const existing = await Follow.findOne({ follower: me._id, following: target._id });
+    if (existing) {
+      await Follow.deleteOne({ _id: existing._id });
+      me.following = (me.following || []).filter(id => id !== targetUid);
       target.followers = (target.followers || []).filter(id => id !== req.user.uid);
     } else {
-      me.following = [...following, targetUid];
+      await Follow.create({ follower: me._id, following: target._id, status: "accepted" });
+      me.following = [...new Set([...(me.following || []), targetUid])];
       target.followers = [...new Set([...(target.followers || []), req.user.uid])];
     }
     await Promise.all([me.save(), target.save()]);
-    res.json({ following: !isFollowing, followersCount: target.followers.length });
+    res.json({ following: !existing, followersCount: target.followers.length });
   } catch (e) { next(e); }
 });
 
