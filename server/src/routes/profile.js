@@ -128,6 +128,28 @@ router.delete("/:uid", (req, res) => {
   return res.status(403).json({ error: "Account deletion is not enabled." });
 });
 
+router.get("/:uid/followers", async (req, res, next) => {
+  try {
+    const user = await User.findOne({ uid: req.params.uid }).select("followers").lean();
+    if (!user) return res.status(404).json({ error: "User not found." });
+    const list = (user.followers || []).length
+      ? await User.find({ uid: { $in: user.followers } }).select("uid username displayName photoURL").lean()
+      : [];
+    res.json(list);
+  } catch (e) { next(e); }
+});
+
+router.get("/:uid/following", async (req, res, next) => {
+  try {
+    const user = await User.findOne({ uid: req.params.uid }).select("following").lean();
+    if (!user) return res.status(404).json({ error: "User not found." });
+    const list = (user.following || []).length
+      ? await User.find({ uid: { $in: user.following } }).select("uid username displayName photoURL").lean()
+      : [];
+    res.json(list);
+  } catch (e) { next(e); }
+});
+
 router.post("/:uid/follow", async (req, res, next) => {
   try {
     const targetUid = String(req.params.uid || "").trim();

@@ -10,6 +10,9 @@ const UserSchema = new mongoose.Schema({
   usernameChangedAt: { type: [Date], default: [] },
   displayName: { type: String, default: "Doraemon" },
   photoURL: { type: String, default: "" },
+  bio: { type: String, default: "" },
+  followers: { type: [String], default: [] },
+  following: { type: [String], default: [] },
   createdAt: { type: Date, default: Date.now }
 }, { timestamps: true });
 
