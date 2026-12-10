@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Camera, Grid, PlusSquare, Upload, X } from "lucide-react";
+import { Camera, Grid, LogOut, PlusSquare, Upload, X } from "lucide-react";
 import { api } from "../api";
+import { auth } from "../firebase";
+import { signOut } from "firebase/auth";
 
 export default function ProfileTab({ profile, setProfile, setNotice }) {
   const [posts, setPosts] = useState([]);
@@ -129,6 +131,9 @@ export default function ProfileTab({ profile, setProfile, setNotice }) {
           <button className="btn" onClick={() => setEditOpen(true)}>
             Edit profile
           </button>
+          <button className="btn secondary" title="Sign out" onClick={() => signOut(auth)}>
+            <LogOut size={16} />
+          </button>
         </div>
       </div>
 
@@ -177,11 +182,11 @@ export default function ProfileTab({ profile, setProfile, setNotice }) {
         {posts.length ? (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
             {posts.map((p) => (
-              <div key={p._id} style={{ position: "relative" }}>
+              <div key={p._id} style={{ position: "relative", background: "#05070C", borderRadius: 8, overflow: "hidden", border: "1px solid rgba(255,255,255,0.08)" }}>
                 <img
                   src={p.imageUrl}
                   alt={p.caption || "Post"}
-                  style={{ width: "100%", aspectRatio: "1 / 1", objectFit: "cover", borderRadius: 6 }}
+                  style={{ width: "100%", aspectRatio: "1 / 1", objectFit: "contain", display: "block" }}
                 />
                 <button
                   type="button"
@@ -210,7 +215,12 @@ export default function ProfileTab({ profile, setProfile, setNotice }) {
       {/* Edit Profile Modal */}
       {editOpen && (
         <div className="modal-backdrop" onClick={() => setEditOpen(false)}>
-          <form className="modal-card" onClick={(e) => e.stopPropagation()} onSubmit={saveProfile} style={{ maxWidth: 440, width: "100%" }}>
+          <form
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={saveProfile}
+            style={{ maxWidth: 440, width: "100%", background: "#121622", border: "1px solid #273044", borderRadius: 20, padding: 22, boxShadow: "0 20px 60px rgba(0,0,0,0.6)" }}
+          >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
               <h3 style={{ margin: 0 }}>Edit profile</h3>
               <button type="button" className="icon-btn" onClick={() => setEditOpen(false)}><X size={18} /></button>
@@ -267,17 +277,39 @@ export default function ProfileTab({ profile, setProfile, setNotice }) {
       {/* New Post Modal */}
       {postOpen && (
         <div className="modal-backdrop" onClick={() => setPostOpen(false)}>
-          <form className="modal-card" onClick={(e) => e.stopPropagation()} onSubmit={publishPost} style={{ maxWidth: 420, width: "100%" }}>
+          <form
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={publishPost}
+            style={{ maxWidth: 440, width: "100%", background: "#121622", border: "1px solid #273044", borderRadius: 20, padding: 22, boxShadow: "0 20px 60px rgba(0,0,0,0.6)" }}
+          >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
               <h3 style={{ margin: 0 }}>New post</h3>
               <button type="button" className="icon-btn" onClick={() => setPostOpen(false)}><X size={18} /></button>
             </div>
-            <label className="btn secondary" style={{ cursor: "pointer", marginBottom: 12, display: "inline-flex" }}>
-              <Upload size={15} /> Choose image
+            <label
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                padding: 18,
+                borderRadius: 14,
+                border: "1.5px dashed #38415A",
+                background: "#171C2B",
+                cursor: "pointer",
+                marginBottom: 12,
+                fontSize: 13,
+                color: "#C9D0E3",
+              }}
+            >
+              <Upload size={20} />
+              <span>{postImage ? "Change image" : "Choose an image to share"}</span>
               <input type="file" accept="image/*" hidden onChange={onSelectPostImage} />
             </label>
             {postImage && (
-              <img src={postImage} alt="Preview" style={{ width: "100%", maxHeight: 240, objectFit: "cover", borderRadius: 10, marginBottom: 10 }} />
+              <img src={postImage} alt="Preview" style={{ width: "100%", maxHeight: 260, objectFit: "contain", background: "#05070C", borderRadius: 12, marginBottom: 12 }} />
             )}
             <input className="input" value={postCaption} onChange={(e) => setPostCaption(e.target.value)} placeholder="Write a caption..." style={{ width: "100%", marginBottom: 12 }} />
             <button type="submit" className="btn" disabled={!postImage || publishing} style={{ width: "100%" }}>
