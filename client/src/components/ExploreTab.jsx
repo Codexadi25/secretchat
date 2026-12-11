@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { MessageCircle, Search, X } from "lucide-react";
 import { api } from "../api";
+import { PostSkeleton } from "./Skeleton";
 
 export default function ExploreTab({ onOpenProfile, onStartChat, setNotice }) {
   const [query, setQuery] = useState("");
@@ -174,7 +175,7 @@ export default function ExploreTab({ onOpenProfile, onStartChat, setNotice }) {
           </React.Fragment>
         ))}
       </div>
-      {loading && <p style={{ textAlign: "center", color: "#99A3BA", fontSize: 12, marginTop: 12 }}>Loading more posts...</p>}
+      {loading && <><PostSkeleton /><PostSkeleton /></>}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { encryptMessage, decryptMessage } from '../crypto';
 const EmojiPicker = lazy(() => import('emoji-picker-react'));
 const cartoons = ['Doraemon','Nobita','Shinchan','Pikachu','Chhota Bheem','Motu','Patlu','Tom','Jerry','Oggy','Scooby','Popeye','Goku','Naruto'];
 const fmt = value => { try { return new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
+
 export default function ChatPanel({ room, peerStatus, reactions, deletes, profile, setActiveRoom, refreshRooms, messages, setMessages, user, rooms, onOpen, onCreate, onJoin, onBack, setNotice }) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);

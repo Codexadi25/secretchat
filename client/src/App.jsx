@@ -6,12 +6,13 @@ import { MessageCircle, Gamepad2, Settings, LogOut, Plus, Send, LockKeyhole, Cam
 const EmojiPicker = lazy(() => import("emoji-picker-react"));
 import { auth, rtdb } from "./firebase";
 import { api } from "./api";
-import ProfileTab from "./components/ProfileTab";
-import UserProfileModal from "./components/UserProfileModal";
-import Home from "./components/HomeTab";
-import TicTacToe from "./components/TicTacToeTab";
-import ChatPanel from "./components/ChatPanel";
-import ExploreTab from "./components/ExploreTab";
+import { ProfileSkeleton } from "./components/Skeleton";
+const ProfileTab = lazy(() => import("./components/ProfileTab"));
+const UserProfileModal = lazy(() => import("./components/UserProfileModal"));
+const Home = lazy(() => import("./components/HomeTab"));
+const TicTacToe = lazy(() => import("./components/TicTacToeTab"));
+const ChatPanel = lazy(() => import("./components/ChatPanel"));
+const ExploreTab = lazy(() => import("./components/ExploreTab"));
 import { decryptMessage, encryptMessage } from "./crypto";
 import AuthScreen from "./components/AuthScreen";
 import PermissionGate from "./components/PermissionGate";
@@ -308,11 +309,13 @@ export default function App() {
     <main className="main-area">
       <header className="topbar"><div><span className="eyebrow">YOUR PRIVATE SPACE</span><h2>{tab === "home" ? "Welcome back" : tab === "chat" ? "Messages" : tab === "game" ? "Play a little" : "Your profile"}</h2></div><div className="secure-pill" style={{ color: activeRoom && (peerStatus.typing || peerStatus.online) ? "#4ade80" : undefined }}><ShieldCheck size={15}/> {activeRoom ? (peerStatus.typing ? "typing..." : peerStatus.online ? "Online" : peerStatus.lastSeen ? `Last Seen ${fmt(peerStatus.lastSeen)}` : "Offline") : "Encrypted"}</div></header>
       {notice && <div className="notice">{notice}<button onClick={() => setNotice("")}><X size={15}/></button></div>}
-      {tab === "home" && <Home rooms={rooms} profile={profile} onCreate={createRoom} onJoin={joinRoom} onOpen={openRoom} onGame={() => setTab("game")} setNotice={setNotice}/>}
-      {tab === "chat" && <ChatPanel room={activeRoom} peerStatus={peerStatus} reactions={reactions} deletes={deletes} profile={profile} setActiveRoom={setActiveRoom} refreshRooms={refreshRooms} messages={messages} setMessages={setMessages} user={user} rooms={rooms} onOpen={openRoom} onCreate={createRoom} onJoin={joinRoom} onBack={() => setTab("home")} setNotice={setNotice}/>}
-      {tab === "explore" && <ExploreTab onOpenProfile={setViewingUid} onStartChat={async (targetUid) => { try { const r = await api("/rooms", { method: "POST", body: JSON.stringify({ recipientUid: targetUid }) }); await refreshRooms(); openRoom(r); } catch (e) { setNotice(e.message); } }} setNotice={setNotice}/>}
-      {tab === "game" && <TicTacToe/>}
-      {tab === "profile" && <ProfileTab profile={profile} setProfile={setProfile} setNotice={setNotice}/>}
+      <Suspense fallback={<ProfileSkeleton />}>
+        {tab === "home" && <Home rooms={rooms} profile={profile} onCreate={createRoom} onJoin={joinRoom} onOpen={openRoom} onGame={() => setTab("game")} setNotice={setNotice}/>}
+        {tab === "chat" && <ChatPanel room={activeRoom} peerStatus={peerStatus} reactions={reactions} deletes={deletes} profile={profile} setActiveRoom={setActiveRoom} refreshRooms={refreshRooms} messages={messages} setMessages={setMessages} user={user} rooms={rooms} onOpen={openRoom} onCreate={createRoom} onJoin={joinRoom} onBack={() => setTab("home")} setNotice={setNotice}/>}
+        {tab === "explore" && <ExploreTab onOpenProfile={setViewingUid} onStartChat={async (targetUid) => { try { const r = await api("/rooms", { method: "POST", body: JSON.stringify({ recipientUid: targetUid }) }); await refreshRooms(); openRoom(r); } catch (e) { setNotice(e.message); } }} setNotice={setNotice}/>}
+        {tab === "game" && <TicTacToe/>}
+        {tab === "profile" && <ProfileTab profile={profile} setProfile={setProfile} setNotice={setNotice}/>}
+      </Suspense>
       <UserProfileModal uid={viewingUid} currentUsername={profile?.username} onClose={() => { setViewingUid(null); window.history.replaceState(null, "", "/"); }} setNotice={setNotice}/>
       {liveNotif && (
         <div style={{ position: "fixed", top: 16, right: 16, zIndex: 90, maxWidth: 340, background: "#121622", border: "1px solid #8b7bff", borderRadius: 14, padding: 14, boxShadow: "0 12px 36px rgba(0,0,0,0.55)" }}>

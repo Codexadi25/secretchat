@@ -44,6 +44,11 @@ router.post("/deliver", async (req, res, next) => {
       envelope,
       createdAt: createdAt || new Date().toISOString()
     });
+    const ts = Date.now();
+    await Promise.all([
+      rtdbAdmin.ref(`userChats/${req.user.uid}/${roomId}`).update({ roomId, lastMessageId: delivery.key, lastActivityAt: ts, lastSenderId: req.user.uid }),
+      rtdbAdmin.ref(`userChats/${recipientId}/${roomId}`).update({ roomId, lastMessageId: delivery.key, lastActivityAt: ts, lastSenderId: req.user.uid })
+    ]).catch(() => {});
     const snap = await recentRef.orderByKey().once("value");
     const val = snap.val() || {};
     const keys = Object.keys(val);
@@ -60,6 +65,23 @@ router.post("/deliver", async (req, res, next) => {
       await Promise.all(toArchiveKeys.map(k => recentRef.child(k).remove()));
     }
     res.status(201).json({ deliveryId: delivery.key });
+  } catch (e) { next(e); }
+});
+
+router.get("/:roomId/history", async (req, res, next) => {
+  try {
+    const room = await Room.findOne({ roomId: req.params.roomId, members: req.user.uid });
+    if (!room) return res.status(404).json({ error: "Room not found" });
+    const limit = Math.max(1, Math.min(30, Number(req.query.limit) || 15));
+    const query = { roomId: room.roomId };
+    if (req.query.before) {
+      query.createdAt = { $lt: new Date(String(req.query.before)) };
+    }
+    const rows = await EncryptedMessage.find(query).sort({ createdAt: -1 }).limit(limit + 1).lean();
+    const hasMore = rows.length > limit;
+    const slice = rows.slice(0, limit).reverse();
+    const nextCursor = hasMore && slice.length ? slice[0].createdAt : null;
+    res.json({ messages: slice, hasMore, nextCursor });
   } catch (e) { next(e); }
 });
 

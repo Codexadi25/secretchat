@@ -961,3 +961,13 @@ button {
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   }
 }
+
+@keyframes skeletonShimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+.skeleton-shimmer {
+  background: linear-gradient(90deg, #171C2B 25%, #232A3F 50%, #171C2B 75%);
+  background-size: 800px 100%;
+  animation: skeletonShimmer 1.4s infinite linear;
+}
